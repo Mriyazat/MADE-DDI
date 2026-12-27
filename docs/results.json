@@ -1,0 +1,68 @@
+{
+  "Both-Seen": {
+    "pairs": 5000,
+    "MLP": {
+      "exact_count": 3364,
+      "exact": 0.6728,
+      "agreement": 0.7473019215583048,
+      "eligible": 3799,
+      "agree_count": 2839
+    },
+    "MADE": {
+      "exact_count": 2062,
+      "exact": 0.4124,
+      "eligible": 2376,
+      "agree_count": 2177,
+      "agreement": 0.9162457912457912,
+      "difference": -0.2604,
+      "ci95": [
+        -0.2772,
+        -0.2434
+      ]
+    }
+  },
+  "Any-New": {
+    "pairs": 5000,
+    "MLP": {
+      "exact_count": 1897,
+      "exact": 0.3794,
+      "agreement": 0.6973737373737374,
+      "eligible": 2475,
+      "agree_count": 1726
+    },
+    "MADE": {
+      "exact_count": 2041,
+      "exact": 0.4082,
+      "eligible": 2321,
+      "agree_count": 2129,
+      "agreement": 0.9172770357604481,
+      "difference": 0.0288,
+      "ci95": [
+        0.011595000000000005,
+        0.0456
+      ]
+    }
+  },
+  "Both-New": {
+    "pairs": 5000,
+    "MLP": {
+      "exact_count": 1083,
+      "exact": 0.2166,
+      "agreement": 0.6869409660107334,
+      "eligible": 1677,
+      "agree_count": 1152
+    },
+    "MADE": {
+      "exact_count": 1944,
+      "exact": 0.3888,
+      "eligible": 2303,
+      "agree_count": 2129,
+      "agreement": 0.9244463742943986,
+      "difference": 0.1722,
+      "ci95": [
+        0.1564,
+        0.188
+      ]
+    }
+  }
+}

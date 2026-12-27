@@ -1,0 +1,12 @@
+# CPU tests, preparation and scoring. Use Python 3.11.
+numpy>=1.26
+scipy>=1.13
+pyarrow>=17
+scikit-learn>=1.5
+lxml>=5.3
+pyyaml>=6
+torch>=2.3
+pytest>=8
+requests>=2.32
+rdkit>=2024.3
+xgboost>=2.0
