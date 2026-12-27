@@ -1,34 +1,70 @@
 'use strict';
-const $ = s => document.querySelector(s);
+const $ = selector => document.querySelector(selector);
 const repo = 'https://github.com/Mriyazat/MADE-DDI';
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+let quiet = reduced.matches;
+let scores, current, frame, pending;
 const chapters = [
   ['order','Drug order','Which drug affects <em>the other?</em>',
-   'Drug A slows the breakdown of Drug B. Swap the two records. The answer should still point to Drug B, even though its position has changed.',
-   'MADE studies how language models predict drug interactions and explain them using evidence. Try the swap to see why direction matters.'],
-  ['evidence','Evidence','Can you trace <em>the claim?</em>',
-   'A model reads two drug records and up to five labelled examples of other pairs. It must predict the interaction without seeing the source sentence that describes this pair.',
-   'This example paraphrases a generated explanation. The illustrations are schematic. No model runs in your browser.'],
-  ['training','Training','Change one field. <em>Keep the words.</em>',
-   'Three larger models propose explanations. We check their citations and answers, select a trace and train MADE on both record orders. Then we teach it to prefer one answer over another.',
-   'In a controlled comparison, the explanation stays identical. Only a field in the answer changes.'],
+   'Drug A slows the breakdown of Drug B. What should a language model change when the records switch places?',
+   'We train MADE on both orders. We penalize changes in who affects whom while allowing the model to explain the same effect in different words.',
+   ['+8.3 percentage points','in direction agreement on validation pairs when we targeted the direction label instead of the full explanation.','training']],
+  ['evidence','Evidence','How do two records <em>connect?</em>',
+   'The model sees two records and up to five labelled examples involving other drugs. We withhold the sentence describing this interaction.',
+   'Three larger models propose explanations. We check their steps and answers, then use step scores and teacher agreement to select an explanation for training.',
+   ['Follow the citations','A valid identifier tells you where to look. You still need to check how the explanation uses it.']],
+  ['training','Direction','Which words should <em>agree?</em>',
+   'The interaction type stays fixed. The position of the affected drug changes. Two explanations can describe the same event with different words.',
+   'We supervise both complete responses. The extra penalty compares direction probabilities after swapping the two one-way labels back into alignment.',
+   ['Why it matters','Compare the three penalty settings at the same weight. Targeting direction alone gave the highest agreement.']],
+  ['preference','Preferences','One explanation. <em>Two answers.</em>',
+   'We create a training comparison by changing a single answer field. Both candidates have exactly the same explanation, so the model cannot choose by writing style.',
+   'We give a comparison more weight when the step scores favour the correct answer. This raised validation family macro-F1 from 0.727 with equal weights to 0.797.',
+   ['Try removing an error','The two tests remove different kinds of edited answers during preference training. Watch which score changes most.']],
   ['check','Checks','Can a model agree <em>and be wrong?</em>',
-   'Yes. In 2,129 Both-New cases, MADE got the interaction family right in both orders and gave a consistent direction. In 326 of those cases it pointed to the wrong drug twice.',
-   'Explore three different checks on a teaching example. Only the direction check against the reference tells us whether the right drug was identified.'],
+   'On Both-New, MADE identified the correct family in both orders for 2,303 pairs. Of these, 2,129 predictions kept the same direction after alignment.',
+   'Compare those consistent directions with the reference. Then switch to citations to see what a complete set of references can tell us.',
+   ['Three different questions','Do the two orders agree? Does the answer match the reference? Can a reader find each citation?']],
   ['results','Results','What changes with <em>new drugs?</em>',
-   'A neural network using molecular features led on familiar drugs. MADE led when both drugs were new, with a 17.2 percentage point advantage in exact accuracy.',
-   'Each split uses 5,000 sampled pairs and one prediction per order. On Both-New the paired 95% confidence interval for the exact accuracy difference is 15.6 to 18.8 points.'],
-  ['copying','Retrieval','Could it just <em>copy a label?</em>',
-   'Removing retrieved examples reduced family macro-F1 from 0.533 to 0.178 on Both-Seen. But a fixed vote over their labels cannot explain all the predictions.',
-   'These tests leave open how the model combines records and examples, and how much training on explanations contributes.'],
+   'A neural network using molecular features led on familiar drugs. The ranking reversed when both drugs were new.',
+   'Each split uses 5,000 sampled pairs. Exact accuracy requires a correct family, subtype and direction in the original order. We use one prediction per order.',
+   ['+17.2 percentage points','in exact accuracy over the multi-head MLP on Both-New. The paired 95% confidence interval runs from 15.6 to 18.8 points.']],
+  ['copying','Retrieval','Could a vote <em>explain it?</em>',
+   'Removing retrieved examples dropped family macro-F1 from 0.533 to 0.178 on Both-Seen. Can the model simply copy the retrieved labels?',
+   'A deterministic vote that sees the same labels twice must give the same answer. An answer that depends on which record came first can change.',
+   ['What this rules out','Copying alone cannot explain all predictions. These tests leave open how much training on explanations contributes.']],
   ['project','Project','Mechanism-Aware Distillation <em>with Evidence</em>',
    'MADE: Training Language Models to Preserve Direction in Evidence-Grounded Drug–Drug Interaction Prediction.',
-   'Research use only. Clinical experts checked 200 reference labels against DrugBank descriptions. Generated explanations require independent clinical assessment.']
+   'The interactive examples are illustrations. The evaluation charts use measured results. No model runs in your browser.',
+   ['Research use','Two clinical experts checked 200 reference labels against DrugBank. Generated explanations still require independent clinical assessment.']]
 ];
-const pct = x => (100*x).toFixed(1)+'%';
-const bar = (label,v,orange=false) => '<div class="line"><div class="row"><span>'+label+'</span><b>'+pct(v)+'</b></div><div class="bar"><i class="'+(orange?'orange':'')+'" style="width:'+100*v+'%"></i></div></div>';
-const line = (title,body) => '<div class="line"><h3>'+title+'</h3><p>'+body+'</p></div>';
-const group = (items,selected) => '<div class="options">'+items.map((label,i)=>'<button aria-pressed="'+(selected===i)+'" data-index="'+i+'">'+label+'</button>').join('')+'</div>';
-const step = (n,title,body) => '<div class="line step"><span class="num">'+n+'</span><div><h3>'+title+'</h3><p>'+body+'</p></div></div>';
+const pct = n => (100*n).toFixed(1)+'%';
+const count = n => n.toLocaleString('en-US');
+const group = (id,items,active=0) => `<div class="options" id="${id}">${items.map((t,i)=>`<button aria-pressed="${i===active}">${t}</button>`).join('')}</div>`;
+function controls(id,fn,initial=0){
+  const buttons=[...$('#'+id).children];
+  buttons.forEach((b,i)=>b.onclick=()=>{
+    buttons.forEach(btn=>btn.setAttribute('aria-pressed',btn===b));
+    fn(i);
+  });
+  fn(initial);
+}
+function move(element,keys,ms=560,delay=0){
+  if(quiet) return;
+  element.getAnimations().forEach(anim=>anim.cancel());
+  element.animate(keys,{duration:ms,delay,easing:'cubic-bezier(.2,.68,.22,1)',fill:'backwards'});
+}
+function reveal(el,delay=0){
+  move(el,[{opacity:0,transform:'translateY(9px)'},{opacity:1,transform:'none'}],480,delay);
+}
+function meter(id,title){
+  return `<div id="${id}" class="meter"><div class="row"><span>${title}</span><b></b></div><div class="bar"><i></i></div></div>`;
+}
+function setMeter(id,value,text){
+  const el = $('#'+id);
+  el.querySelector('b').textContent=text;
+  el.querySelector('i').style.transform='scaleX('+value+')';
+}
 function molecule(name){
   const a=name==='A', c=a?'#8ee6ce':'#ffb487', dim=a?'#186659':'#963e26';
   const pts=a?[[41,104],[64,65],[109,62],[135,98],[113,140],[66,143],[159,42],[179,86],[161,148],[148,184],[36,36],[26,173],[198,125]]:
@@ -39,88 +75,229 @@ function molecule(name){
    bonds.map(([i,j])=>'<path d="M'+pts[i]+'L'+pts[j]+'" fill="none" stroke="'+c+'" stroke-opacity=".72" stroke-width="2.4"/>').join('')+
    pts.map(([x,y],i)=>'<circle cx="'+x+'" cy="'+y+'" r="'+[7,12,9,15,9,12,6,9,12,6,8,6,7,5][i]+'" fill="url(#g'+name+')"/>').join('')+'</svg>';
 }
-function order(reverse){
-  const drug=n=>'<div class="drug '+n.toLowerCase()+'">'+molecule(n)+'<strong>Drug '+n+'</strong></div>';
-  return '<div id="experiment"><div class="row"><small>Illustrative pair</small><button id="swap" aria-pressed="'+reverse+'">⇄ &nbsp; Swap records</button></div><div class="pair">'+drug(reverse?'B':'A')+
-    '<div class="flow"><span>affects</span><svg viewBox="0 0 108 24" aria-hidden="true" style="transform:rotate('+(reverse?180:0)+'deg)"><path d="M3 12H102M92 3L102 12L92 21" fill="none" stroke="currentColor" stroke-width="2"/></svg></div>'+
-    drug(reverse?'A':'B')+'</div><div class="readout"><div><small>Direction label</small><p>'+(reverse?'Second → first':'First → second')+'</p></div><div><small>Drug affected</small><p class="b">Drug B · '+(reverse?'first':'second')+' record</p></div></div></div>';
-}
-function evidence(n){
-  const sources=['A’s record says that A blocks an enzyme.','B’s record says that this enzyme breaks down B.','The protein identifier is shared by both records.'];
-  return '<small>Inspect a step</small>'+group(['1 · Drug A','2 · Drug B','3 · Link'],n)+
-  '<h2>'+['Drug A blocks an enzyme.','The enzyme breaks down Drug B.','Both records refer to the same enzyme.'][n]+'</h2>'+
-  line('Evidence in the input',sources[n])+line('Predicted mechanism','Drug A slows the breakdown of Drug B.')+
-  '<p class="note">Finding a cited identifier tells us where to look. A reader must still check whether it supports the claim.</p>';
-}
-function training(n){
-  return '<small>Two stages of training</small>'+group(['Direction penalty','Controlled errors'],n)+(n?
-    line('Shared explanation','A blocks an enzyme that breaks down B.')+line('<span class="a">Preferred answer</span>','A affects B.')+line('<span class="b">Edited answer</span>','B affects A.')+
-    '<p class="note">Removing direction reversals from preference training reduced validation agreement from 89.2% to 84.2%. Comparisons receive more weight when step scores favour the preferred answer.</p>':
-    '<h2>Where should the penalty apply?</h2>'+bar('Whole explanation',.788,true)+bar('Family and direction',.823,true)+bar('Direction only',.871)+
-    '<p class="note">Direction agreement on validation pairs with the right family in both orders, at the same penalty weight (0.1). Constraining only the direction leaves the wording free to vary.</p>');
-}
-function checks(n){
-  const item=(ok,t,d)=>step(ok?'✓':'×','<span class="'+(ok?'a':'b')+'">'+t+'</span>',d);
-  return '<small>Reference · A affects B</small>'+group(['Correct','Wrong twice','Inconsistent'],n)+
-    '<div class="row"><h2>A, B &nbsp; '+(n===1?'←':'→')+'</h2><h2>B, A &nbsp; '+(n?'→':'←')+'</h2></div>'+
-    item(true,'Citation coverage','Every step cites an identifier in the records.')+
-    item(n!==2,'Consistency',["Both point to B.","Both point to A.","The predictions disagree."][n])+
-    item(!n,'Direction correctness',["Both match the reference.","Neither matches the reference.","Only the first order matches."][n]);
-}
-function results(n){
-  const labels=Object.keys(scores), s=scores[labels[n]];
-  return '<small>Test split</small>'+group(labels,n)+
-  '<h3>'+['Random pairs within each family. Both drugs were familiar in all but 14 of 145,401 test pairs.','At least one drug is in the test group. This includes the entire Both-New test set before sampling.','Both drugs belong to the held-out test group.'][n]+'</h3>'+
-  '<p class="note">Exact accuracy · family, subtype and direction all correct</p>'+
-  bar('MADE',s.MADE.exact)+bar('Multi-head MLP',s.MLP.exact,true)+
-  line('Direction agreement',pct(s.MADE.agreement)+' for MADE and '+pct(s.MLP.agreement)+' for the MLP, each on its own pairs with the right family in both orders.')+
-  '<a class="a" href="results.json">View aggregate data ↗</a>';
-}
-function copy(n){
-  const item=(v,t)=>'<div><small>'+t+'</small><div class="big">'+v+'</div></div>';
-  return '<small>Label-only limits · Both-New</small>'+group(['Direction','Subtype'],n)+
-  '<div class="stats">'+item(n?'0':'0%','Copying limit')+item(n?'43':'58.7%','MADE')+'</div>'+
-  (n?line('Can a vote recover an absent subtype?','A vote can only choose a subtype that occurs in the examples. MADE recovered the missing subtype in 43 of 1,316 such cases.'):
-  line('Can a fixed vote get both orders right?','The retrieved labels stay fixed while the correct direction flips. A deterministic rule using only these labels must miss at least one order. MADE got both right on 2,531 of 4,313 one-way pairs.'))+
-  '<p class="note">These checks use voting over multiple model responses. The results chapter reports single-pass predictions.</p>';
-}
 function project(){
   return '<small>Explore the research</small><div class="stats"><div class="big">1,453,987</div></div><p>DrugBank pairs · 7 families · 147 subtypes</p><br>'+
     [['Implementation','Python modules and tests',repo],['Training objectives','Direction penalty and preference loss',repo+'/blob/main/src/objectives.py'],['Reproduce the checks','Local instructions and input requirements',repo+'/blob/main/REPRODUCE.md'],['Reported results','Single-pass counts and intervals','results.json']].map(([t,d,u])=>'<a class="articleLink" href="'+u+'"><div><b>'+t+'</b><br><span>'+d+'</span></div>↗</a>').join('');
 }
-let chapter=0, selection=0, scores;
-const templates=[order,evidence,training,checks,results,copy,project];
-const stage=$('#stage');
-function panel(focus){
-  const el=$('#panel');
-  el.innerHTML=templates[chapter](selection);
-  if(focus) el.querySelector(focus)?.focus({preventScroll:true});
+function intro(panel){
+  const drug=n=>`<div class="drug ${n.toLowerCase()}">${molecule(n)}<strong>Drug ${n}</strong></div>`;
+  panel.innerHTML=`<div id="experiment"><div class="row"><small>Illustrative pair</small><button id="swap" aria-pressed="false">⇄ &nbsp; Swap records</button></div>
+  <div class="pair">${drug('A')}<div class="flow"><span>affects</span><svg viewBox="0 0 108 24" aria-hidden="true"><path d="M3 12H102M92 3L102 12L92 21" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="5" cy="12" r="4" fill="var(--a)"/></svg></div>${drug('B')}</div>
+  <div class="readout" aria-live="polite"><div><small>Direction label</small><p id="pos">First → second</p></div><div><small>Drug affected</small><p class="b">Drug B</p></div></div>
+  <div class="sentence">Drug <b class="a">A</b> slows the breakdown of Drug <b class="b">B</b>.</div></div>`;
+  const left=$('.drug.a'),right=$('.drug.b');
+  let reversed=false;
+  function swap(){
+    clearTimeout(pending);
+    reversed=!reversed;
+    $('#swap').setAttribute('aria-pressed',reversed);
+    const offset=right.offsetLeft-left.offsetLeft;
+    [left,right].forEach((el,i)=>{
+      const end=(reversed?1:0)*(i?-offset:offset);
+      const start=el.getBoundingClientRect().left-$('.pair').getBoundingClientRect().left-el.offsetLeft;
+      el.style.transform=`translateX(${end}px)`;
+      move(el,[{transform:`translateX(${start}px)`},{transform:`translate(${(start+end)/2}px,${i?22:-22}%) scale(.63)`,offset:.5},{transform:el.style.transform}],880);
+    });
+    const arrow=$('.flow svg');
+    arrow.style.transform=reversed?'scaleX(-1)':'none';
+    move($('.flow'),[{opacity:1},{opacity:0,offset:.08},{opacity:0,offset:.64},{opacity:1}],900);
+    $('#pos').textContent=reversed?'Second → first':'First → second';
+    reveal($('#pos'),350);
+  }
+  $('#swap').onclick=swap;
+  // One demonstration on entry. A manual swap always takes priority.
+  if(!quiet) pending=setTimeout(swap,3200);
 }
+function evidence(panel){
+  panel.innerHTML=`<small>Paraphrased explanation · Both-New</small>
+    <div class="sources"><div><b class="a">Drug A</b><span>Blocks an enzyme</span></div><div><b class="b">Drug B</b><span>Broken down by an enzyme</span></div></div>
+    <svg class="paths" viewBox="0 0 400 65" aria-hidden="true">
+      <path d="M98 0V10 Q98 32 124 32 H175 Q200 32 200 60" stroke="var(--a)"/>
+      <path d="M302 0V10 Q302 32 276 32 H225 Q200 32 200 60" stroke="var(--b)"/>
+    </svg>
+    <div class="bridge">Same enzyme identifier</div>
+    <div class="infer">↓<p>Drug A slows the breakdown of Drug B.</p></div>
+    <div class="row"><button id="trace">↻ Trace the link</button><span id="pathStatus" role="status"></span></div>`;
+  function trace(){
+    clearTimeout(pending);
+    const items=[...panel.querySelectorAll('.sources div,.paths path,.bridge,.infer')];
+    items.forEach((el,i)=>{
+      if(el.tagName==='path'){
+        const len=el.getTotalLength();
+        move(el,[{strokeDasharray:len,strokeDashoffset:len},{strokeDasharray:len,strokeDashoffset:0}],850,900+(i-2)*180);
+      }else reveal(el,[0,400,0,0,1860,2480][i]);
+    });
+    $('#pathStatus').textContent='Reading both records…';
+    pending=setTimeout(()=>$('#pathStatus').textContent='3 of 3 steps cite the input',quiet?0:2800);
+  }
+  $('#trace').onclick=trace; trace();
+}
+function training(panel){
+  panel.innerHTML=`<small>Apply the consistency penalty to…</small>
+   ${group('scope',['Whole explanation','Family + direction','Direction only'],2)}
+   <div class="sequences">
+   ${['A, B','B, A'].map((s,i)=>`<div><small>Order ${s}</small><div class="tokens"><span>Metabolism</span><span>${i?'Second → first':'First → second'}</span></div><p>${i?'Drug B breaks down more slowly because of A.':'Drug A slows the breakdown of Drug B.'}</p></div>`).join('')}
+   </div><div aria-live="polite">${meter('scopeScore','Direction agreement')}<p id="scopeDetail" class="detail"></p></div>
+   <small>Validation · correct family in both orders · λ = 0.1</small>`;
+  controls('scope',i=>{
+    panel.dataset.scope=i;
+    const v=[.788,.823,.871][i];
+    setMeter('scopeScore',v,pct(v));
+    $('#scopeDetail').textContent=['The penalty also constrains how the explanation is worded.','The penalty applies to both structured labels. The wording can vary.','Only direction is constrained. Agreement rose from 78.8% to 87.1% compared with the whole explanation.'][i];
+    reveal($('#scopeDetail'));
+  },2);
+}
+function preference(panel){
+  panel.innerHTML=`<small>Controlled edits · illustrative example</small>
+  <div class="fixed">“A blocks the enzyme that breaks down B.”</div>
+  <div class="answer"><small>Preferred</small><span>Metabolism</span><span>A → B</span></div>
+  <div class="answer" id="edit"><small>Edited</small><span>Metabolism</span><span>B → A</span></div>
+  <div class="rule"></div><small>Which comparisons go into training?</small>
+  ${group('errors',['All edits','No reversals','No family swaps'])}
+  <div aria-live="polite">${meter('agr','Direction agreement')}${meter('fam','Family macro-F1')}<p class="detail" id="errorDetail"></p></div>
+  <small>Validation · reward-weighted preferences</small>`;
+  controls('errors',i=>{
+    const [agr,fam]=[[.892,.797],[.842,.785],[.871,.748]][i];
+    const family=i===2;
+    const edit=$('#edit');
+    edit.children[0].textContent=i?'Omitted':'Edited';
+    edit.children[1].textContent=family?'Excretion':'Metabolism';
+    edit.children[2].textContent=family?'A → B':'B → A';
+    edit.classList.toggle('excluded',i!==0);
+    for(const j of [1,2]) edit.children[j].classList.toggle('changed',j===(family?1:2));
+    reveal(edit.children[family?1:2]);
+    setMeter('agr',agr,pct(agr));setMeter('fam',fam,fam.toFixed(3));
+    $('#errorDetail').textContent=['The explanation stays fixed. The edited answer reverses which drug is affected.','Without reversed answers, direction agreement fell by 5.0 percentage points.','Without family swaps, family macro-F1 fell by 0.049. Edits to the adverse-risk family were retained.'][i];
+  });
+}
+function checks(panel){
+  panel.innerHTML=`<small>Both-New · one dot per pair</small>
+    ${group('checkSet',['Consistent direction','Complete citations'])}
+    <h2 id="pool"></h2><canvas width="1080" height="358" aria-hidden="true"></canvas>
+    <div id="splitCounts" class="row" aria-live="polite"></div>
+    <button class="primary" id="compare">Check against reference</button>
+    <p class="detail" id="verdict"></p>`;
+  const c=$('canvas'),ctx=c.getContext('2d');
+  let index=0,exposed=false;
+  function paint(){
+    const n=index?4511:2129,good=index?1827:1803;
+    const cols=index?120:82, pitch=1080/cols;
+    $('#pool').textContent=index?'4,511 traces with citations at every step':'2,129 directions agree';
+    $('#compare').textContent=exposed?'↻ Reset dots':'Check against reference';
+    $('#splitCounts').innerHTML=exposed?`<span class="a">${count(good)} correct</span><span class="b">${count(n-good)} ${index?'incorrect':'wrong twice'}</span>`:'<span>Reference answers hidden</span>';
+    $('#verdict').textContent=exposed?(index?'Only 40.5% of these predictions matched the family, subtype and direction in the original order.':'In 326 cases both orders gave the same wrong direction, even though both got the family right.'):(index?'How often do all three answer fields match the reference when every mechanism step cites the input?':'How many of these directions match the reference in both orders?');
+    cancelAnimationFrame(frame);
+    const start=performance.now();
+    function draw(t){
+      const u=quiet?1:Math.max(0,Math.min(1,(t-start)/1050));
+      ctx.clearRect(0,0,1080,358);
+      for(let i=0;i<n;i++){
+        const x=i%cols,y=Math.floor(i/cols);
+        const on=(x/cols*.72+y*pitch/358*.28)<=u;
+        ctx.fillStyle=exposed&&on?(i<good?'#8ee6ce':'#ffb487'):(on||exposed?'#aabccc':'#30404b');
+        ctx.beginPath();ctx.arc((x+.5)*pitch,(y+.5)*pitch,pitch*.34,0,Math.PI*2);ctx.fill();
+      }
+      if(u<1) frame=requestAnimationFrame(draw);
+    }
+    draw(start);
+  }
+  controls('checkSet',i=>{index=i;exposed=false;paint()});
+  $('#compare').onclick=()=>{exposed=!exposed;paint()};
+}
+function results(panel){
+  const labels=Object.keys(scores);
+  panel.innerHTML=`<small>Single-pass results · 5,000 pairs per split</small>
+    ${group('metric',['Exact accuracy','Direction agreement'])}
+    <div class="legend"><span class="a">● MADE</span> <span class="b">◆ Multi-head MLP</span></div>
+    <svg viewBox="0 0 454 212" class="chart" aria-hidden="true"></svg>
+    ${group('split',labels,2)}
+    <div aria-live="polite"><div id="exact" class="row"></div><p id="definition" class="detail"></p></div>
+    <a class="a" href="results.json">Aggregate data ↗</a>`;
+  let metric='exact',split=2;
+  function report(){
+    const s=scores[labels[split]];
+    $('#exact').innerHTML=`<b class="a">MADE ${pct(s.MADE[metric])}</b><b class="b">MLP ${pct(s.MLP[metric])}</b>`;
+    $('#definition').textContent=metric==='exact'?['Pair-level split. All but 14 of 145,401 test pairs combine two familiar drugs.','At least one drug is in the test group. The full test set includes Both-New before sampling.','Both drugs are in the held-out test group. MADE got all three fields right for 1,944 pairs, versus 1,083 for the MLP.'][split]:
+      `Agreement uses pairs with the right family in both orders. MADE had ${count(s.MADE.eligible)} eligible pairs and the MLP had ${count(s.MLP.eligible)}. Agreement can include errors.`;
+    $('.spot').setAttribute('x',40+split*165);
+    reveal($('#exact'));
+  }
+  function plot(){
+    const y=v=>190-166*v;
+    const lines=[0,.25,.5,.75,1].map(v=>`<text x="1" y="${y(v)+4}">${v*100}%</text><path d="M41 ${y(v)}H451" stroke="#36434c"/>`);
+    $('.chart').innerHTML=lines.join('')+'<rect class="spot" y="4" width="76" height="205" rx="8" fill="#ffffff09"/>'+
+    ['MADE','MLP'].map((model,j)=>{
+      const p=labels.map((s,i)=>[78+165*i,y(scores[s][model][metric]),scores[s][model][metric]]);
+      return `<g fill="var(--${j?'b':'a'})"><path class="trend" pathLength="1" stroke="var(--${j?'b':'a'})" fill="none" stroke-width="3" d="M${p.map(([x,h])=>[x,h].join(' ')).join(' L')}"/>${p.map(([x,h,v],i)=>`<g class="point" transform="translate(${x} ${h})" style="--i:${i}">${j?'<path d="M-6 0L0 -6 6 0 0 6Z"/>':'<circle r="5"/>'}<text y="${j===(metric==='exact'&&i===0?1:0)?-11:21}" text-anchor="middle">${pct(v)}</text></g>`).join('')}</g>`;
+    }).join('');
+    report();
+  }
+  controls('metric',i=>{metric=i?'agreement':'exact';plot()});
+  controls('split',i=>{split=i;report()},2);
+}
+function copying(panel){
+  panel.innerHTML=`<small>Two limits of label copying</small>${group('limit',['Direction','Subtype'])}<div id="proof"></div>`;
+  controls('limit',i=>{
+    const values=i?['X','X','Z','Y','X']:['→','→','←','→','←'];
+    $('#proof').innerHTML=`<small>Illustrative retrieved labels</small><div class="votes">${values.map((v,k)=>`<span style="--i:${k}">${v}</span>`).join('')}</div>
+    ${i?'<div class="fixed">The reference subtype is <b class="b">W</b>. No vote among X, Y and Z can return it.</div>':
+    '<div class="row duel"><span id="pairLabel"></span><button id="flip">⇄ Swap query</button></div><div class="row outcome"><span>Fixed vote &nbsp; →</span><b id="needed"></b></div>'}
+    <div class="rule"></div>
+    <small>Both-New · ${i?'missing subtype recovered':'direction correct in both orders'}</small>
+    <div class="stats"><div><small>Label vote limit</small><div class="big">${i?'0':'0%'}</div></div><div><small>MADE</small><div class="big a">${i?'43':'58.7%'}</div></div></div>
+    <p class="detail">${i?'MADE recovered 43 of 1,316 missing subtypes. Each is a counterexample to pure voting.':'MADE got both orders right for 2,531 of 4,313 one-way pairs.'} These tests use voting over multiple model responses.</p>`;
+    if(!i){
+      let reverse=false;
+      function flip(){
+        $('#pairLabel').textContent=reverse?'Order B, A':'Order A, B';
+        $('#needed').innerHTML=reverse?'<span class="b">Required ← &nbsp; ×</span>':'<span class="a">Required → &nbsp; ✓</span>';
+        reveal($('#needed'));reveal($('#pairLabel'));
+      }
+      $('#flip').onclick=()=>{reverse=!reverse;flip()};flip();
+    }
+  });
+}
+function links(panel){
+  panel.innerHTML=project();
+  panel.querySelectorAll('a').forEach((el,i)=>reveal(el,140*i));
+}
+const stages=[intro,evidence,training,preference,checks,results,copying,links];
+const stage=$('#stage');
 function show(){
-  chapter=Math.max(0,chapters.findIndex(c=>'#'+c[0]===location.hash));
-  const [,name,title,lead,note]=chapters[chapter];
-  selection=chapter===4?2:0;
-  $('.progress').innerHTML=chapters.map(([id,n],i)=>'<a '+(i===chapter?'aria-current="step"':'')+' aria-label="'+n+'" href="#'+id+'"><b>0'+(i+1)+'</b>'+n+'</a>').join('');
-  stage.innerHTML='<article><div class="eyebrow">0'+(chapter+1)+' &nbsp;/&nbsp; '+name+'</div><h1 tabindex="-1">'+title+'</h1><p class="lead">'+lead+'</p><p class="note">'+note+'</p></article><section aria-label="'+name+' example" id="panel" aria-live="polite" class="box '+(chapter?'pad':'')+'"></section>';
-  panel();
-  $('.back').disabled=!chapter;
-  $('#location').textContent=(chapter+1)+' / '+chapters.length+' chapters';
-  $('.next').textContent=chapter===6?'Start again ↺':chapters[chapter+1][1]+' →';
+  clearTimeout(pending);cancelAnimationFrame(frame);
+  current=Math.max(0,chapters.findIndex(c=>'#'+c[0]===location.hash));
+  const [,name,title,lead,note,call]=chapters[current];
+  $('.progress').innerHTML=chapters.map(([id,n],i)=>`<a ${i===current?'aria-current="step"':''} aria-label="${n}" href="#${id}"><b>0${i+1}</b>${n}</a>`).join('');
+  stage.innerHTML=`<article><div class="eyebrow">0${current+1} &nbsp;/&nbsp; ${name}</div><h1 tabindex="-1">${title}</h1><p class="lead">${lead}</p><p class="note">${note}</p>
+    <div class="take"><strong>${call[0]}</strong> ${call[1]} ${call[2]?`<a href="#${call[2]}">Explore the experiment →</a>`:''}</div></article>
+    <section aria-label="${name} example" id="panel" class="box ${current?'pad':''}"></section>`;
+  stages[current]($('#panel'));
+  $('.back').disabled=!current;
+  $('#location').textContent=(current+1)+' / '+chapters.length;
+  $('#progressLine').style.width=100*(current+1)/chapters.length+'%';
+  $('.next').textContent=current===chapters.length-1?'Start again ↺':chapters[current+1][1]+' →';
   window.scrollTo(0,0);
 }
-stage.addEventListener('click',e=>{
-  const b=e.target.closest('button'); if(!b)return;
-  if(b.id==='swap'){selection=1-selection; panel('#swap');}
-  else {selection=Number(b.dataset.index);panel('[data-index="'+selection+'"]');}
-});
-function go(step){location.hash=chapters[(chapter+step+7)%7][0];}
+function go(step){location.hash=chapters[(current+step+chapters.length)%chapters.length][0];}
 $('.back').onclick=()=>go(-1);
 $('.next').onclick=()=>go(1);
 document.addEventListener('keydown',e=>{
   if(e.metaKey||e.altKey||e.ctrlKey||!scores)return;
   if(e.key==='ArrowRight')go(1);
-  if(e.key==='ArrowLeft'&&chapter)go(-1);
+  if(e.key==='ArrowLeft'&&current)go(-1);
 });
+function motion(){
+  document.body.classList.toggle('quiet',quiet);
+  $('#motion').textContent=quiet?'▷ Motion off':'Ⅱ Motion on';
+  $('#motion').setAttribute('aria-pressed',!quiet);
+  if(quiet){
+    clearTimeout(pending);
+    if($('#pathStatus'))$('#pathStatus').textContent='3 of 3 steps cite the input';
+    document.getAnimations().forEach(a=>a.cancel());
+  }
+}
+$('#motion').onclick=()=>{quiet=!quiet;motion()};
+reduced.onchange=e=>{quiet=e.matches;motion()};motion();
 fetch('results.json').then(r=>r.json()).then(data=>{
   scores=data;show();window.addEventListener('hashchange',show);
 }).catch(()=>{stage.textContent='Could not load the results. Please reload the site or open the GitHub repository.'});

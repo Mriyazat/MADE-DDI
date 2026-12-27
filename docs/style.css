@@ -82,4 +82,122 @@ h3{font-size:16px;margin-bottom:5px}
  footer{padding:15px 0}#location{font-size:11px;letter-spacing:0}.next,.back{font-size:14px;padding:10px 14px}
 }
 @media(max-width:390px){#location{display:none}.readout{display:block}.readout div:last-child{text-align:left;margin-top:8px}}
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+
+/* Walkthrough */
+body{background:radial-gradient(ellipse at 85% 35%,#15232866,transparent 55%),var(--bg)}
+header{height:72px}
+#motion{font:12px var(--mono);color:var(--soft);padding:8px 12px;background:transparent}
+.progress{padding:25px 0 5px}
+.progress a[aria-current]{position:relative}
+.progress a[aria-current]::before{position:absolute;content:"";background:var(--a);height:2px;top:-2px;width:100%;animation:grow .45s both;transform-origin:left}
+#stage{grid-template-columns:.83fr 1.17fr;gap:5.5%;padding:36px 0;min-height:min(69vh,740px)}
+#stage>*{min-width:0}
+h1{font-size:clamp(43px,4.95vw,72px);margin:16px 0 20px}
+.lead{line-height:1.52}
+.note{font-size:15px;margin-top:16px}
+.take{margin-top:24px;padding:15px 18px;border-left:2px solid var(--a);background:linear-gradient(90deg,#8ee6ce0e,#8ee6ce04);font-size:14px;color:var(--soft);line-height:1.5;border-radius:0 9px 9px 0}
+.take strong{color:var(--ink);font-weight:600;font-size:16px;display:block;margin-bottom:3px}
+.take a{display:block;color:var(--a);margin-top:7px}
+.pagination{display:flex;gap:17px;align-items:center;flex:1;margin:0 3%}
+.track{height:3px;flex:1;background:var(--line);border-radius:4px}
+.track i{display:block;height:100%;background:var(--a);transition:width .5s;border-radius:4px}
+footer{padding:17px 0}
+.pad{padding:clamp(22px,2.15vw,35px)}
+.box{box-shadow:0 14px 35px #0003}
+.box small{letter-spacing:.075em}
+.detail{font-size:15px;color:var(--soft);margin:13px 0;line-height:1.52}
+.rule{height:1px;background:var(--line);margin:18px 0}
+#swap,.next{background:var(--a);color:#11241f;border:none}
+#swap:hover{background:#c0ffec}
+#experiment .pair{padding:6px 4% 19px;isolation:isolate}
+.drug svg{animation:breathe 7s ease-in-out infinite alternate}
+.drug.b svg{animation-direction:alternate-reverse;animation-duration:6s}
+.drug svg>circle:first-of-type{transform-origin:center;animation:orbit 50s linear infinite}
+.drug path{stroke-dasharray:100;animation:draw 1.4s backwards}
+.drug svg>circle:not(:first-of-type){transform-box:fill-box;transform-origin:center;animation:bloom .95s backwards}
+.flow svg circle{animation:travel 2.4s ease-in-out infinite}
+.sentence{border-top:1px solid var(--line);font:italic clamp(17px,1.52vw,22px)/1.4 var(--serif);background:#151e24;text-align:center;padding:16px}
+.readout{padding:15px 26px}
+.readout p{font-weight:500}
+.sources,.sequences{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:18px}
+.sources div,.sequences>div{border-radius:10px;padding:15px;background:#10171e;border:1px solid var(--line)}
+.sources div{text-align:center;display:grid;gap:5px;font-size:15px}
+.sources b{font:23px var(--serif)}
+.paths{width:100%;display:block}
+.paths path{fill:none;stroke-width:2}
+.bridge{margin:auto;width:fit-content;background:#263742;padding:8px 15px;border:1px solid #455a69;border-radius:9px;text-align:center}
+.infer{text-align:center;color:var(--soft);line-height:1.3;font-size:25px}
+.infer p,.fixed{font:italic clamp(21px,2vw,27px)/1.35 var(--serif);color:var(--ink);margin:9px auto 25px;text-align:center}
+#pathStatus{font-size:14px;color:var(--soft)}
+.sequences{grid-template-columns:1fr;gap:9px}
+.sequences>div{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:7px 16px;padding:11px 14px}
+.tokens{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}
+.tokens span,.sequences p{color:var(--soft);padding:3px 7px;border-radius:5px;transition:background-color .5s,color .5s,box-shadow .5s}
+.tokens span{background:#24303a;font-size:14px}
+.sequences p{grid-column:1/-1;font:italic 18px/1.45 var(--serif)}
+[data-scope="0"] .sequences p,[data-scope="0"] .tokens span,[data-scope="1"] .tokens span,.tokens span:last-child{color:var(--a);background:#21413d;box-shadow:inset 0 0 0 1px #76dbc550}
+.meter{margin:18px 0 12px}
+.meter b{font:24px var(--serif);color:var(--a)}
+.bar{margin-top:4px}
+.bar i{transform-origin:left;transform:scaleX(0);transition:transform .75s cubic-bezier(.22,.7,.19,1);animation:grow .75s backwards}
+#fam i{background:var(--b)}#fam b{color:var(--b)}
+.fixed{text-align:left;margin:13px 0 19px}
+.answer{display:grid;grid-template-columns:1fr 1.1fr .7fr;align-items:center;border-top:1px solid var(--line);gap:6px;padding:8px 0}
+.answer span{width:fit-content;padding:4px 9px;border-radius:6px}
+.changed{color:var(--b);background:#ffb48715}
+.excluded span{text-decoration:line-through;text-decoration-color:var(--b);opacity:.76}
+canvas{width:100%;display:block;margin:15px 0 14px}
+#splitCounts{font-size:15px;color:var(--soft)}
+#pool{font-size:clamp(22px,2.1vw,29px)}
+#panel .options{margin:12px 0 18px}
+#panel .options button{font-size:14px;padding:10px 13px}
+.legend{display:flex;gap:22px;font-size:14px}
+.chart{width:100%;display:block;margin:14px 0}
+.chart>text{fill:var(--soft);font:11px var(--mono)}
+.point{animation:enterPoint .35s calc(.45s * var(--i)) backwards}
+.point text{font:bold 13px var(--mono)}
+.trend{stroke-dasharray:1;animation:drawLine 1.15s ease-in-out backwards}
+.spot{transition:x .42s}
+#split{display:grid;grid-template-columns:repeat(3,1fr);margin:0!important;padding-left:6%;gap:3%}
+#split button{padding:8px 0!important}
+#exact{margin-top:16px}
+.votes{display:flex;gap:10px;margin:12px 0 18px}
+.votes span{display:grid;place-content:center;flex:1;background:#22313c;color:#d2e2ee;border:1px solid #364c5c;border-radius:8px;font:26px var(--serif);height:56px;animation:enter .45s calc(.1s * var(--i)) backwards}
+.duel,.outcome{margin:14px 0;font-size:18px}
+#flip,#trace{padding:9px 15px;font-size:14px}
+.stats{gap:13%}
+@keyframes grow{from{transform:scaleX(0)}}
+@keyframes travel{0%{transform:translateX(0);opacity:0}20%,75%{opacity:1}90%,100%{transform:translateX(93px);opacity:0}}
+@keyframes breathe{from{transform:rotate(-5deg) translateY(-1%)}to{transform:rotate(5deg) translateY(1.5%)}}
+@keyframes orbit{to{transform:rotate(360deg)}}
+@keyframes draw{from{stroke-dashoffset:100}}
+@keyframes drawLine{from{stroke-dashoffset:1}}
+@keyframes enterPoint{from{opacity:0}to{opacity:1}}
+@keyframes bloom{from{opacity:0;transform:scale(.15)}}
+@media(max-width:1050px){
+ .subtitle{display:none}.progress a b{display:none}#stage{gap:3%}.progress{gap:7px}
+ #panel .options button{font-size:13px;padding:8px 10px}.tokens{font-size:13px}
+ .lead{font-size:17px}.take{margin-top:17px}
+}
+@media(max-width:740px){
+ header{height:62px}.progress{padding-top:16px}.progress a{height:32px}.progress a b{display:block;font:12px var(--mono);text-align:center;padding:6px 0}
+ #stage{display:flex;flex-direction:column;align-items:stretch;gap:16px;padding:14px 0 20px}
+ #stage article{display:contents}
+ .eyebrow{order:1}h1{order:2;margin:-6px 0 0;font-size:clamp(35px,8.7vw,48px)}
+ .lead{order:3;font-size:16px}.box{order:4;margin:0}.note{order:5;margin:0}.take{order:6;margin:0}
+ #motion{font-size:11px;padding:5px}nav{gap:10px;font-size:12px}
+ #experiment .row{padding:12px 14px 0}.readout{padding:12px 15px}
+ .sentence{font-size:17px;padding:12px}
+ .pad{padding:16px}.detail{font-size:14px}
+ #panel .options button{padding:9px 8px;font-size:13px}
+ .sequences>div{display:block;padding:10px}.tokens{justify-content:flex-start;margin:5px 0}
+ .sequences p{font-size:16px}.sources div{padding:10px;font-size:14px}.answer{font-size:14px}
+ .answer span{padding:4px 3px}.votes span{height:43px}
+ .point text{font-size:16px}.chart>text{font-size:13px}
+ footer{position:sticky;bottom:0;z-index:2;background:var(--bg);padding:12px 0}
+ main{padding-bottom:0}#location{font-size:10px}.pagination{margin:0;gap:6px}
+}
+@media(max-width:410px){nav a[href="#project"]{display:none}.readout{display:flex}.readout div:last-child{margin:0;text-align:right}.readout p{font-size:13px}}
+@media(max-width:350px){.pagination{display:none}.brand{font-size:17px}nav{gap:6px}.readout{padding:10px;gap:6px}}
+.quiet *, .quiet *::before{animation:none!important;transition:none!important}
