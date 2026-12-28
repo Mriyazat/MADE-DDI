@@ -43,22 +43,6 @@ python3 -m src.checks
 python3 -m http.server 8000 --bind 127.0.0.1 --directory docs
 ```
 
-Open [localhost:8000](http://127.0.0.1:8000/). The first command demonstrates how two consistent predictions can both be wrong. The second serves the walkthrough locally. The examples run in your browser without sending drug records to a model.
-
-## Code map
-
-| Path | Purpose |
-|---|---|
-| [src/checks.py](src/checks.py) | Small, standalone order and coverage checks |
-| [src/objectives.py](src/objectives.py) | Differentiable PyTorch reference for the paper equations |
-| [src/data](src/data) | Record parsing, taxonomy, splits, training pairs and evaluation prompts |
-| [src/teacher](src/teacher) | Evidence retrieval, candidate generation, step verification and controlled edits |
-| [src/training](src/training) | Experimental training runners, including alternative penalty and weighting choices |
-| [src/inference](src/inference) | Single-pass generation, reranking, voting and trace checks |
-| [src/evaluation](src/evaluation) and [src/metrics](src/metrics) | Structural baselines and evaluation tools |
-| [scripts](scripts) | Audits, bootstrap comparisons and tests of label copying |
-| [tests](tests) | Synthetic tests, including end-to-end scoring and loss gradients |
-
 ## Release scope
 
 This repository contains the research code and interactive website. The website illustrates the paper’s findings. Training traces, datasets, split manifests, retrieval indexes, model weights and experiment outputs are not distributed here.
