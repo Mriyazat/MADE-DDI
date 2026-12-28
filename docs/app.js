@@ -6,8 +6,8 @@ let scores, current, frame, pending;
 const chapters = [
   ['order','Drug order','One token. <em>Same effect.</em>',
    'In a one-way drug interaction, swapping the records flips the direction label. The same drug stays affected.',
-   'MADE learns to predict and explain drug interactions. We train on both full responses and apply a consistency penalty only at the direction token.',
-   ['+8.3 points','in direction agreement over whole-trace training on validation pairs correctly typed in both orders.','training']],
+   'A model can keep its decision consistent while explaining it in different words. We train MADE on both full responses, but apply the consistency penalty only to the token that says which drug is affected.',
+   ['+8.3 points','in direction agreement over whole-trace consistency on validation pairs correctly typed in both orders.','training']],
   ['evidence','Evidence','How do two records <em>connect?</em>',
    'The model sees two records and up to five labelled examples involving other drugs. We withhold the sentence describing this interaction.',
    'We distil MADE, a 7B language model, from explanations proposed by three teachers. Checks and reward scores select one complete explanation and answer. Teacher agreement helps set its training weight.',
@@ -17,7 +17,7 @@ const chapters = [
    'We supervise both complete responses. The extra penalty compares direction probabilities after swapping the two one-way labels back into alignment.',
    ['Why it matters','Select a penalty to see which parts of the response it constrains. All three use the same weight.']],
   ['preference','Preferences','One explanation. <em>Two answers.</em>',
-   'We create a training comparison by changing a single answer field. Both candidates have exactly the same explanation, so the model cannot choose by writing style.',
+   'A model can point to the wrong drug in both orders. To teach MADE to distinguish correct answers from consistent mistakes, we change one answer field and keep the explanation fixed.',
    'We give a comparison more weight when the reward model favours the preferred answer by a larger margin. This raised validation family macro-F1 from 0.727 with equal weights to 0.797.',
    ['Try removing an error','The two tests remove different kinds of edited answers during preference training. Watch which score changes most.']],
   ['check','Checks','Can a model agree <em>and be wrong?</em>',
@@ -30,8 +30,8 @@ const chapters = [
    ['+17.2 percentage points','in exact joint accuracy over the multi-head MLP on Both-New. The paired 95% confidence interval runs from 15.6 to 18.8 points.']],
   ['copying','Retrieval','Could a vote <em>explain it?</em>',
    'Removing retrieved examples dropped family macro-F1 from 0.533 to 0.178 on Both-Seen. Can the model simply copy the retrieved labels?',
-   'Both orders retrieve identical labels. A fixed vote over those labels must repeat its answer, but the correct one-way direction must reverse.',
-   ['What this rules out','Copying alone cannot explain all predictions. These tests cannot tell us how often MADE copies an available label.']]
+   'Both orders retrieve identical labels. A fixed vote repeats its answer, but the correct one-way direction must reverse. Voting alone cannot explain the results. How often MADE copies a label remains open.',
+   ['Train consistency where the decision changes.','Evaluate correctness separately.']]
 ];
 const pct = n => (100*n).toFixed(1)+'%';
 const count = n => n.toLocaleString('en-US');
