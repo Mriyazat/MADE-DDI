@@ -4,10 +4,6 @@
 
 [**Website**](https://www.made-ddi.com/)
 
-*Drug A slows the breakdown of Drug B.* Swap the records and the label changes from **first → second** to **second → first**. Drug B is still affected. The explanation can use different words.
-
-MADE is a retrieval-augmented 7B language model distilled from teacher-generated explanations. It predicts the interaction family, subtype and direction, and cites facts from the input records.
-
 ## Key idea
 
 For one-way effects, the direction label must flip when the drug records swap, while the explanation can vary in wording. We supervise both full responses and apply the consistency penalty only to the **direction token**. Because a model can consistently identify the wrong drug, we also train it to prefer the correct answer using pairs that differ in **one answer field** and share the same explanation.
