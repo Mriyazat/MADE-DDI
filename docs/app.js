@@ -4,18 +4,18 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 let quiet = reduced.matches;
 let scores, current, frame, pending;
 const chapters = [
-  ['order','Drug order','Which drug affects <em>the other?</em>',
-   'Drug A slows the breakdown of Drug B. Swap the records and watch what changes.',
-   'MADE is a 7B language model that predicts and explains drug interactions. We train it on both orders and apply a consistency penalty only to the direction field.',
-   ['+8.3 percentage points','in validation agreement for direction alone versus the whole trace, among pairs with the correct family in both orders.','training']],
+  ['order','Drug order','One token. <em>Same effect.</em>',
+   'In a one-way drug interaction, swapping the records flips the direction label. The same drug stays affected.',
+   'MADE learns to predict and explain drug interactions. We train on both full responses and apply a consistency penalty only at the direction token.',
+   ['+8.3 points','in direction agreement over whole-trace training on validation pairs correctly typed in both orders.','training']],
   ['evidence','Evidence','How do two records <em>connect?</em>',
    'The model sees two records and up to five labelled examples involving other drugs. We withhold the sentence describing this interaction.',
-   'Three teachers propose explanations. Checks and reward scores select one complete explanation and answer. Agreement among teachers helps determine its training weight.',
+   'We distil MADE, a 7B language model, from explanations proposed by three teachers. Checks and reward scores select one complete explanation and answer. Teacher agreement helps set its training weight.',
    ['Follow the citations','A valid identifier tells you where to look. You still need to check how the explanation uses it.']],
-  ['training','Direction','Where should we enforce <em>consistency?</em>',
+  ['training','Direction','Which part needs <em>consistency?</em>',
    'The interaction type stays fixed. The position of the affected drug changes. Two explanations can describe the same event with different words.',
    'We supervise both complete responses. The extra penalty compares direction probabilities after swapping the two one-way labels back into alignment.',
-   ['Why it matters','Compare the three penalty settings at the same weight. Targeting direction alone gave the highest agreement.']],
+   ['Why it matters','Select a penalty to see which parts of the response it constrains. All three use the same weight.']],
   ['preference','Preferences','One explanation. <em>Two answers.</em>',
    'We create a training comparison by changing a single answer field. Both candidates have exactly the same explanation, so the model cannot choose by writing style.',
    'We give a comparison more weight when the reward model favours the preferred answer by a larger margin. This raised validation family macro-F1 from 0.727 with equal weights to 0.797.',
@@ -23,7 +23,7 @@ const chapters = [
   ['check','Checks','Can a model agree <em>and be wrong?</em>',
    'On Both-New, MADE identified the correct family in both orders for 2,303 pairs. Of these, 2,129 predictions kept the same direction after alignment.',
    'Compare those consistent directions with the reference. Then switch to citations to see what a complete set of references can tell us.',
-   ['Three different questions','Do the two orders agree? Does the answer match the reference? Can a reader find each citation?']],
+   ['Reading the evidence','Do the two orders agree? Does the answer match the reference? Can a reader find each citation? Clinical experts checked reference labels only.']],
   ['results','Results','What changes with <em>new drugs?</em>',
    'A neural network using molecular features led on familiar drugs. The ranking reversed when both drugs were new.',
    'Each split uses 5,000 sampled pairs. Exact joint accuracy requires a correct family, subtype and direction in the original order. We use one prediction per order.',
@@ -60,44 +60,37 @@ function setMeter(id,value,text){
   el.querySelector('b').textContent=text;
   el.querySelector('i').style.transform='scaleX('+value+')';
 }
-function molecule(name,id=name){
-  const a=name==='A', c=a?'#8ee6ce':'#ffb487', dim=a?'#186659':'#963e26';
-  const pts=a?[[41,104],[64,65],[109,62],[135,98],[113,140],[66,143],[159,42],[179,86],[161,148],[148,184],[36,36],[26,173],[198,125]]:
-    [[31,99],[61,65],[107,72],[123,114],[88,146],[45,138],[143,41],[189,62],[185,109],[160,154],[120,177],[67,182],[76,30],[203,146]];
-  const bonds=a?[[0,1],[1,2],[2,3],[3,4],[4,5],[5,0],[2,6],[6,7],[7,3],[4,8],[8,9],[1,10],[5,11],[8,12],[7,12]]:
-    [[0,1],[1,2],[2,3],[3,4],[4,5],[5,0],[2,6],[6,7],[7,8],[8,3],[8,9],[9,10],[10,4],[4,11],[1,12],[9,13]];
-  return '<svg aria-hidden="true" viewBox="0 0 225 214"><defs><radialGradient id="g'+id+'" cx=".3" cy=".2" r=".85"><stop stop-color="#fff"/><stop offset=".25" stop-color="'+c+'"/><stop offset=".8" stop-color="'+dim+'"/><stop offset="1" stop-color="'+c+'"/></radialGradient></defs><circle cx="112" cy="107" r="99" stroke="'+c+'" stroke-opacity=".23" fill="none" stroke-dasharray="2 5"/>'+
-   bonds.map(([i,j])=>'<path d="M'+pts[i]+'L'+pts[j]+'" fill="none" stroke="'+c+'" stroke-opacity=".72" stroke-width="2.4"/>').join('')+
-   pts.map(([x,y],i)=>'<circle cx="'+x+'" cy="'+y+'" r="'+[7,12,9,15,9,12,6,9,12,6,8,6,7,5][i]+'" fill="url(#g'+id+')"/>').join('')+'</svg>';
-}
+let models=[];
 function intro(panel){
-  const drug=n=>`<div class="drug ${n.toLowerCase()}">${molecule(n)}<strong>Drug ${n}</strong></div>`;
-  panel.innerHTML=`<div id="experiment"><div class="row"><small>Illustrative pair</small><button id="swap" aria-pressed="false">⇄ &nbsp; Swap records</button></div>
-  <div class="pair">${drug('A')}<div class="flow"><span>affects</span><svg viewBox="0 0 108 24" aria-hidden="true"><path d="M3 12H102M92 3L102 12L92 21" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="5" cy="12" r="4" fill="var(--a)"/></svg></div>${drug('B')}</div>
-  <div class="readout" aria-live="polite"><div><small>Direction label</small><p id="pos">First → second</p></div><div><small>Drug affected</small><p class="b">Drug B</p></div></div>
-  <div class="sentence">Drug <b class="a">A</b> slows the breakdown of Drug <b class="b">B</b>.</div></div>`;
-  const left=$('.drug.a'),right=$('.drug.b');
+  const drug=n=>'<div class="drug '+n.toLowerCase()+'"><canvas width="600" height="600" aria-hidden="true"></canvas><strong>Drug '+n+'</strong></div>';
+  panel.innerHTML=`<div id="experiment">
+    <div class="row"><small>Illustrative pair</small><button id="swap" aria-pressed="false">⇄ &nbsp; Swap records</button></div>
+    <div class="pair">${drug('A')}<div class="flow"><span>affects</span><svg viewBox="0 0 108 24" aria-hidden="true"><path d="M3 12H102M92 3L102 12L92 21" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="5" cy="12" r="4" fill="var(--b)"/></svg></div>${drug('B')}</div>
+    <div class="dragHint">Drag either molecule to rotate</div>
+    <div class="readout"><div><small>Direction label</small><p id="pos" aria-live="polite">First → second</p></div><div><small>Drug affected</small><p class="b">Drug B</p></div></div>
+    <div class="sentence" id="phrase"></div></div>`;
+  const pair=$('.pair'),left=$('.drug.a'),right=$('.drug.b');
+  models=[left,right].map((el,i)=>renderMolecule(el.querySelector('canvas'),i?'B':'A',()=>quiet));
   let reversed=false;
-  function swap(){
-    clearTimeout(pending);
+  function describe(){
+    $('#pos').textContent=reversed?'Second → first':'First → second';
+    $('#phrase').innerHTML=reversed?'Drug <b class="b">B</b> breaks down more slowly because of Drug <b class="a">A</b>.':'Drug <b class="a">A</b> slows the breakdown of Drug <b class="b">B</b>.';
+  }
+  describe();
+  $('#swap').onclick=()=>{
     reversed=!reversed;
     $('#swap').setAttribute('aria-pressed',reversed);
     const offset=right.offsetLeft-left.offsetLeft;
     [left,right].forEach((el,i)=>{
+      const start=el.getBoundingClientRect().left-pair.getBoundingClientRect().left-el.offsetLeft;
       const end=(reversed?1:0)*(i?-offset:offset);
-      const start=el.getBoundingClientRect().left-$('.pair').getBoundingClientRect().left-el.offsetLeft;
-      el.style.transform=`translateX(${end}px)`;
-      move(el,[{transform:`translateX(${start}px)`},{transform:`translate(${(start+end)/2}px,${i?22:-22}%) scale(.63)`,offset:.5},{transform:el.style.transform}],880);
+      el.style.transform=reversed?'translateX('+(i?-150:150)+'%)':'none';
+      move(el,[{transform:'translateX('+start+'px)'},{transform:'translate('+(start+end)/2+'px,'+(i?22:-22)+'%) scale(.64)',offset:.5},{transform:el.style.transform}],800);
     });
-    const arrow=$('.flow svg');
-    arrow.style.transform=reversed?'scaleX(-1)':'none';
-    move($('.flow'),[{opacity:1},{opacity:0,offset:.08},{opacity:0,offset:.64},{opacity:1}],900);
-    $('#pos').textContent=reversed?'Second → first':'First → second';
-    reveal($('#pos'),350);
-  }
-  $('#swap').onclick=swap;
-  // One demonstration on entry. A manual swap always takes priority.
-  if(!quiet) pending=setTimeout(swap,3200);
+    $('.flow svg').style.transform=reversed?'scaleX(-1)':'none';
+    move($('.flow'),[{opacity:1},{opacity:0,offset:.09},{opacity:0,offset:.63},{opacity:1}],820);
+    describe();reveal($('#pos'),290);reveal($('#phrase'),300);
+  };
 }
 function evidence(panel){
   panel.innerHTML=`<small>Paraphrased explanation · Both-New</small>
@@ -107,7 +100,7 @@ function evidence(panel){
       <path d="M302 0V10 Q302 32 276 32 H225 Q200 32 200 60" stroke="var(--b)"/>
     </svg>
     <div class="bridge">Same enzyme identifier</div>
-    <div class="infer">↓<p>Drug A slows the breakdown of Drug B.</p></div>
+    <div class="infer">↓<p>Drug&nbsp;A slows the breakdown of Drug&nbsp;B.</p></div>
     <div class="row"><button id="trace">↻ Trace the link</button><span id="pathStatus" role="status"></span></div>`;
   function trace(){
     clearTimeout(pending);
@@ -124,17 +117,19 @@ function evidence(panel){
   $('#trace').onclick=trace; trace();
 }
 function training(panel){
-  panel.innerHTML=`<small>Apply the consistency penalty to…</small>
-   ${group('scope',['Whole explanation','Family + direction','Direction only'],2)}
+  const scopes=[['Whole trace',.788],['Family + direction',.823],['Direction only',.871]];
+  panel.innerHTML=`<small>Validation agreement by penalty scope</small>
+   ${group('scope',scopes.map(([label,v])=>'<span>'+label+'</span><b>'+pct(v)+'</b>'),2)}
    <div class="sequences">
-   ${['A, B','B, A'].map((s,i)=>`<div><small>Order ${s}</small><div class="tokens"><span>Metabolism</span><span>${i?'Second → first':'First → second'}</span></div><p>${i?'Drug B breaks down more slowly because of A.':'Drug A slows the breakdown of Drug B.'}</p></div>`).join('')}
-   </div><div aria-live="polite">${meter('scopeScore','Direction agreement')}<p id="scopeDetail" class="detail"></p></div>
+   ${['A, B','B, A'].map((s,i)=>`<div><small>Order ${s}</small><div class="tokens"><span>Metabolism</span><span>${i?'Second → first':'First → second'}</span></div><p>${i?'Drug B breaks down more slowly because of A.':'Drug&nbsp;A slows the breakdown of Drug&nbsp;B.'}</p></div>`).join('')}
+   </div><div aria-live="polite">${meter('scopeScore','Direction agreement')}<div id="scopeDelta"></div><p id="scopeDetail" class="detail"></p></div>
    <small>Validation · correct family in both orders · λ = 0.1</small>`;
   controls('scope',i=>{
     panel.dataset.scope=i;
-    const v=[.788,.823,.871][i];
+    const v=scopes[i][1];
+    $('#scopeDelta').textContent=i?'+'+((v-scopes[0][1])*100).toFixed(1)+' points vs. whole trace':'Whole-trace baseline';
     setMeter('scopeScore',v,pct(v));
-    $('#scopeDetail').textContent=['The penalty also constrains how the explanation is worded.','The penalty covers family and direction. The wording can vary.','Only direction is constrained. Agreement rose from 78.8% to 87.1% compared with the whole explanation.'][i];
+    $('#scopeDetail').textContent=['The penalty also constrains how the explanation is worded.','The penalty covers family and direction. The wording can vary.','Direction alone gave the highest agreement. The explanations can use different words.'][i];
     reveal($('#scopeDetail'));
   },2);
 }
@@ -185,7 +180,7 @@ function checks(panel){
       for(let i=0;i<n;i++){
         const x=i%cols,y=Math.floor(i/cols);
         const on=(x/cols*.72+y*pitch/358*.28)<=u;
-        ctx.fillStyle=exposed&&on?(i<good?'#8ee6ce':'#ffb487'):(on||exposed?'#aabccc':'#30404b');
+        ctx.fillStyle=exposed&&on?(i<good?'#bcc1ff':'#ff8857'):(on||exposed?'#b6b4ae':'#363636');
         ctx.beginPath();ctx.arc((x+.5)*pitch,(y+.5)*pitch,pitch*.34,0,Math.PI*2);ctx.fill();
       }
       if(u<1) frame=requestAnimationFrame(draw);
@@ -215,7 +210,7 @@ function results(panel){
   }
   function plot(){
     const y=v=>190-166*v;
-    const lines=[0,.25,.5,.75,1].map(v=>`<text x="1" y="${y(v)+4}">${v*100}%</text><path d="M41 ${y(v)}H451" stroke="#36434c"/>`);
+    const lines=[0,.25,.5,.75,1].map(v=>`<text x="1" y="${y(v)+4}">${v*100}%</text><path d="M41 ${y(v)}H451" stroke="#3b3b3b"/>`);
     $('.chart').innerHTML=lines.join('')+'<rect class="spot" y="4" width="76" height="205" rx="8" fill="#ffffff09"/>'+
     ['MADE','MLP'].map((model,j)=>{
       const p=labels.map((s,i)=>[78+165*i,y(scores[s][model][metric]),scores[s][model][metric]]);
@@ -252,11 +247,13 @@ const stages=[intro,evidence,training,preference,checks,results,copying];
 const stage=$('#stage');
 function show(){
   clearTimeout(pending);cancelAnimationFrame(frame);
+  models.forEach(model=>model.dispose());models=[];
   current=Math.max(0,chapters.findIndex(c=>'#'+c[0]===location.hash));
-  const [,name,title,lead,note,call]=chapters[current];
+  const [id,name,title,lead,note,call]=chapters[current];
+  stage.dataset.chapter=id;
   $('.progress').innerHTML=chapters.map(([id,n],i)=>`<a ${i===current?'aria-current="step"':''} aria-label="${n}" href="#${id}"><b>0${i+1}</b>${n}</a>`).join('');
-  stage.innerHTML=`<article><div class="eyebrow">0${current+1} &nbsp;/&nbsp; ${name}</div><h1 tabindex="-1">${title}</h1><p class="lead">${lead}</p><p class="note">${note}</p>
-    <div class="take"><strong>${call[0]}</strong> ${call[1]} ${call[2]?`<a href="#${call[2]}">Explore the experiment →</a>`:''}</div></article>
+  stage.innerHTML=`<article><div class="eyebrow">${current?'0'+(current+1)+' &nbsp;/&nbsp; '+name:'Single-token consistency training'}</div><h1 tabindex="-1">${title}</h1><p class="lead">${lead}</p><p class="note">${note}</p>
+    <div class="take"><strong>${call[0]}</strong> ${call[1]} ${call[2]?`<a href="#${call[2]}">Compare the penalties →</a>`:''}</div></article>
     <section aria-label="${name} example" id="panel" class="box ${current?'pad':''}"></section>`;
   stages[current]($('#panel'));
   $('.back').disabled=!current;
@@ -275,6 +272,7 @@ document.addEventListener('keydown',e=>{
 });
 function motion(){
   document.body.classList.toggle('quiet',quiet);
+  models.forEach(model=>model.play());
   $('#motion').textContent=quiet?'▷ Motion off':'Ⅱ Motion on';
   $('#motion').setAttribute('aria-pressed',!quiet);
   if(quiet){
