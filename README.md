@@ -1,12 +1,23 @@
 # MADE · Mechanism-Aware Distillation with Evidence
 
-**Training Language Models to Preserve Direction in Evidence-Grounded Drug–Drug Interaction Prediction**
+**Single-Token Consistency Training for Evidence-Grounded Drug–Drug Interaction Prediction**
 
-[Interactive walkthrough](https://mriyazat.github.io/MADE-DDI/) · [Results](https://mriyazat.github.io/MADE-DDI/#results) · [Reproduction guide](REPRODUCE.md) · [Objectives](src/objectives.py)
+[**Explore the interactive walkthrough →**](https://mriyazat.github.io/MADE-DDI/) · [Training](https://mriyazat.github.io/MADE-DDI/#training) · [Results](https://mriyazat.github.io/MADE-DDI/#results) · [Reproduction guide](REPRODUCE.md)
 
-*Drug A slows the breakdown of Drug B.* When the input records switch places, the same drug is affected. The positional label must reverse, the interaction type stays fixed, and the explanation can change wording.
+*Drug A slows the breakdown of Drug B.* Swap the records and the label changes from **first → second** to **second → first**. Drug B is still affected. The explanation can use different words.
 
-MADE learns from evidence-linked explanations and controlled answer edits. It predicts the interaction family, subtype and direction. The paper measures direction agreement, reference correctness and citation coverage separately.
+MADE is a retrieval-augmented 7B language model distilled from teacher-generated explanations. It predicts the interaction family, subtype and direction, and cites facts from the input records. We supervise the full response in both orders and apply a consistency penalty only to the direction field.
+
+## Key findings
+
+| Experiment | What changed |
+|---|---|
+| [Where to enforce consistency](https://mriyazat.github.io/MADE-DDI/#training) | Direction agreement reached **87.1%** with a direction-only penalty, **82.3%** with family and direction, and **78.8%** with the whole trace. |
+| [Controlled errors](https://mriyazat.github.io/MADE-DDI/#preference) | Omitting direction reversals cost **5.0 percentage points** of agreement. Omitting general family swaps cost **0.049** family macro-F1. |
+| [Unfamiliar drugs](https://mriyazat.github.io/MADE-DDI/#results) | With both drugs absent from training pairs, MADE scored **38.9%** exact joint accuracy and the multi-head MLP scored **21.7%**. |
+| [Limits of label copying](https://mriyazat.github.io/MADE-DDI/#copying) | On Both-New, MADE voted over its own responses and identified the correct direction in both orders for **58.7%** of one-way pairs. A deterministic vote over identical retrieved labels cannot do this. |
+
+The first two experiments use validation data. Direction agreement counts only pairs with the correct family in both orders. [Check agreement against the reference](https://mriyazat.github.io/MADE-DDI/#check) to see why a consistent answer can still be wrong.
 
 ## Try it locally
 
@@ -23,14 +34,14 @@ Open [localhost:8000](http://127.0.0.1:8000/). The first command demonstrates ho
 ## How the method works
 
 1. **Retrieve evidence.** Compare pathways, proteins, drug classes and molecular fingerprints. Exclude both query drugs from the retrieved pairs. The same retrieved labels accompany both input orders.
-2. **Select training explanations.** Three teachers propose candidates. Check their citations and structured answers, then use step scores and agreement to select traces.
-3. **Train on both orders.** Supervise both full responses. Apply the consistency penalty at the direction field after exchanging the two one-way labels. On eligible validation pairs, agreement was 87.1% for the direction-only penalty and 78.8% for a whole-trace penalty at the same weight.
-4. **Compare controlled errors.** Keep the explanation fixed while changing one answer field. Weight each preference loss by the clipped difference in trace rewards.
+2. **Select training explanations.** Three teachers propose candidates. Select a complete explanation and answer using verification checks and reward scores. Agreement among teachers on each prediction field helps determine the selected trace’s training weight.
+3. **Train on both orders.** Supervise both full responses. Apply the consistency penalty at the direction field after exchanging the two one-way labels.
+4. **Compare controlled errors.** Keep the explanation fixed while changing one answer field. The [reference objective](src/objectives.py) weights comparisons by the clipped difference in trace rewards.
 5. **Check each claim separately.** A citation can resolve to a real record even if the explanation misinterprets it. A consistent answer can disagree with the reference.
 
 ## Single-pass results
 
-Exact accuracy requires the correct family, subtype and direction in the original order. Each column uses a family-stratified sample of 5,000 pairs. The multi-head MLP is a neural network using molecular fingerprints and pair features.
+Exact joint accuracy requires the correct family, subtype and direction in the original order. Each column uses a family-stratified sample of 5,000 pairs. The multi-head MLP is a neural network using molecular fingerprints and pair features.
 
 | System | Both-Seen | Any-New | Both-New |
 |---|---:|---:|---:|
@@ -57,6 +68,6 @@ All splits exclude exact training pairs in both orders. Both-Seen randomly holds
 
 ## Release scope
 
-This is a research code release. The [reproduction guide](REPRODUCE.md) distinguishes paper equations, experimental runners and checks requiring local model outputs. The repository includes aggregate measurements and synthetic examples. It excludes licensed source records, derived example collections, private model outputs and weights. The MIT license applies to the code. Obtain data and models under their respective terms.
+This is a research code release. The [reproduction guide](REPRODUCE.md) distinguishes paper equations, experimental runners and checks requiring local model outputs. The repository includes aggregate measurements, synthetic examples and scripts to [build the taxonomy](src/data/build_taxonomy.py) and [construct splits](src/data/build_splits.py). The benchmark covers 1,453,987 DrugBank pairs across seven families and 147 subtypes. Licensed records, generated training traces, full split manifests, the retrieval index and trained weights are outside this repository. The MIT license applies to the code. Obtain data and models under their respective terms.
 
 The benchmark measures agreement with DrugBank-derived references. Clinical experts checked sampled reference labels for fidelity to their descriptions. Generated explanations require independent clinical assessment. This project is for research use.

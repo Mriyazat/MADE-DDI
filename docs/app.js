@@ -1,25 +1,24 @@
 'use strict';
 const $ = selector => document.querySelector(selector);
-const repo = 'https://github.com/Mriyazat/MADE-DDI';
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 let quiet = reduced.matches;
 let scores, current, frame, pending;
 const chapters = [
   ['order','Drug order','Which drug affects <em>the other?</em>',
-   'Drug A slows the breakdown of Drug B. What should a language model change when the records switch places?',
-   'We train MADE on both orders. We penalize changes in who affects whom while allowing the model to explain the same effect in different words.',
-   ['+8.3 percentage points','in direction agreement on validation pairs when we targeted the direction label instead of the full explanation.','training']],
+   'Drug A slows the breakdown of Drug B. Swap the records and watch what changes.',
+   'MADE is a 7B language model that predicts and explains drug interactions. We train it on both orders and apply a consistency penalty only to the direction field.',
+   ['+8.3 percentage points','in validation agreement for direction alone versus the whole trace, among pairs with the correct family in both orders.','training']],
   ['evidence','Evidence','How do two records <em>connect?</em>',
    'The model sees two records and up to five labelled examples involving other drugs. We withhold the sentence describing this interaction.',
-   'Three larger models propose explanations. We check their steps and answers, then use step scores and teacher agreement to select an explanation for training.',
+   'Three teachers propose explanations. Checks and reward scores select one complete explanation and answer. Agreement among teachers helps determine its training weight.',
    ['Follow the citations','A valid identifier tells you where to look. You still need to check how the explanation uses it.']],
-  ['training','Direction','Which words should <em>agree?</em>',
+  ['training','Direction','Where should we enforce <em>consistency?</em>',
    'The interaction type stays fixed. The position of the affected drug changes. Two explanations can describe the same event with different words.',
    'We supervise both complete responses. The extra penalty compares direction probabilities after swapping the two one-way labels back into alignment.',
    ['Why it matters','Compare the three penalty settings at the same weight. Targeting direction alone gave the highest agreement.']],
   ['preference','Preferences','One explanation. <em>Two answers.</em>',
    'We create a training comparison by changing a single answer field. Both candidates have exactly the same explanation, so the model cannot choose by writing style.',
-   'We give a comparison more weight when the step scores favour the correct answer. This raised validation family macro-F1 from 0.727 with equal weights to 0.797.',
+   'We give a comparison more weight when the reward model favours the preferred answer by a larger margin. This raised validation family macro-F1 from 0.727 with equal weights to 0.797.',
    ['Try removing an error','The two tests remove different kinds of edited answers during preference training. Watch which score changes most.']],
   ['check','Checks','Can a model agree <em>and be wrong?</em>',
    'On Both-New, MADE identified the correct family in both orders for 2,303 pairs. Of these, 2,129 predictions kept the same direction after alignment.',
@@ -27,16 +26,16 @@ const chapters = [
    ['Three different questions','Do the two orders agree? Does the answer match the reference? Can a reader find each citation?']],
   ['results','Results','What changes with <em>new drugs?</em>',
    'A neural network using molecular features led on familiar drugs. The ranking reversed when both drugs were new.',
-   'Each split uses 5,000 sampled pairs. Exact accuracy requires a correct family, subtype and direction in the original order. We use one prediction per order.',
-   ['+17.2 percentage points','in exact accuracy over the multi-head MLP on Both-New. The paired 95% confidence interval runs from 15.6 to 18.8 points.']],
+   'Each split uses 5,000 sampled pairs. Exact joint accuracy requires a correct family, subtype and direction in the original order. We use one prediction per order.',
+   ['+17.2 percentage points','in exact joint accuracy over the multi-head MLP on Both-New. The paired 95% confidence interval runs from 15.6 to 18.8 points.']],
   ['copying','Retrieval','Could a vote <em>explain it?</em>',
    'Removing retrieved examples dropped family macro-F1 from 0.533 to 0.178 on Both-Seen. Can the model simply copy the retrieved labels?',
-   'A deterministic vote that sees the same labels twice must give the same answer. An answer that depends on which record came first can change.',
-   ['What this rules out','Copying alone cannot explain all predictions. These tests leave open how much training on explanations contributes.']],
-  ['project','Project','Mechanism-Aware Distillation <em>with Evidence</em>',
-   'MADE: Training Language Models to Preserve Direction in Evidence-Grounded Drug–Drug Interaction Prediction.',
-   'The interactive examples are illustrations. The evaluation charts use measured results. No model runs in your browser.',
-   ['Research use','Two clinical experts checked 200 reference labels against DrugBank. Generated explanations still require independent clinical assessment.']]
+   'Both orders retrieve identical labels. A fixed vote over those labels must repeat its answer, but the correct one-way direction must reverse.',
+   ['What this rules out','Copying alone cannot explain all predictions. These tests cannot tell us how often MADE copies an available label.']],
+  ['project','Takeaway','The label flips. <em class="b">Drug&nbsp;B stays affected.</em>',
+   'Both explanations say that Drug A slows the breakdown of Drug B. Only the wording and record order change.',
+   'Direction agreement was highest when we constrained direction alone. A consistent answer can still be wrong.',
+   ['Research use','The examples are illustrative. No model runs in your browser. Two clinical experts checked 200 reference labels. Generated explanations still need independent assessment.']]
 ];
 const pct = n => (100*n).toFixed(1)+'%';
 const count = n => n.toLocaleString('en-US');
@@ -65,19 +64,15 @@ function setMeter(id,value,text){
   el.querySelector('b').textContent=text;
   el.querySelector('i').style.transform='scaleX('+value+')';
 }
-function molecule(name){
+function molecule(name,id=name){
   const a=name==='A', c=a?'#8ee6ce':'#ffb487', dim=a?'#186659':'#963e26';
   const pts=a?[[41,104],[64,65],[109,62],[135,98],[113,140],[66,143],[159,42],[179,86],[161,148],[148,184],[36,36],[26,173],[198,125]]:
     [[31,99],[61,65],[107,72],[123,114],[88,146],[45,138],[143,41],[189,62],[185,109],[160,154],[120,177],[67,182],[76,30],[203,146]];
   const bonds=a?[[0,1],[1,2],[2,3],[3,4],[4,5],[5,0],[2,6],[6,7],[7,3],[4,8],[8,9],[1,10],[5,11],[8,12],[7,12]]:
     [[0,1],[1,2],[2,3],[3,4],[4,5],[5,0],[2,6],[6,7],[7,8],[8,3],[8,9],[9,10],[10,4],[4,11],[1,12],[9,13]];
-  return '<svg aria-hidden="true" viewBox="0 0 225 214"><defs><radialGradient id="g'+name+'" cx=".3" cy=".2" r=".85"><stop stop-color="#fff"/><stop offset=".25" stop-color="'+c+'"/><stop offset=".8" stop-color="'+dim+'"/><stop offset="1" stop-color="'+c+'"/></radialGradient></defs><circle cx="112" cy="107" r="99" stroke="'+c+'" stroke-opacity=".23" fill="none" stroke-dasharray="2 5"/>'+
+  return '<svg aria-hidden="true" viewBox="0 0 225 214"><defs><radialGradient id="g'+id+'" cx=".3" cy=".2" r=".85"><stop stop-color="#fff"/><stop offset=".25" stop-color="'+c+'"/><stop offset=".8" stop-color="'+dim+'"/><stop offset="1" stop-color="'+c+'"/></radialGradient></defs><circle cx="112" cy="107" r="99" stroke="'+c+'" stroke-opacity=".23" fill="none" stroke-dasharray="2 5"/>'+
    bonds.map(([i,j])=>'<path d="M'+pts[i]+'L'+pts[j]+'" fill="none" stroke="'+c+'" stroke-opacity=".72" stroke-width="2.4"/>').join('')+
-   pts.map(([x,y],i)=>'<circle cx="'+x+'" cy="'+y+'" r="'+[7,12,9,15,9,12,6,9,12,6,8,6,7,5][i]+'" fill="url(#g'+name+')"/>').join('')+'</svg>';
-}
-function project(){
-  return '<small>Explore the research</small><div class="stats"><div class="big">1,453,987</div></div><p>DrugBank pairs · 7 families · 147 subtypes</p><br>'+
-    [['Implementation','Python modules and tests',repo],['Training objectives','Direction penalty and preference loss',repo+'/blob/main/src/objectives.py'],['Reproduce the checks','Local instructions and input requirements',repo+'/blob/main/REPRODUCE.md'],['Reported results','Single-pass counts and intervals','results.json']].map(([t,d,u])=>'<a class="articleLink" href="'+u+'"><div><b>'+t+'</b><br><span>'+d+'</span></div>↗</a>').join('');
+   pts.map(([x,y],i)=>'<circle cx="'+x+'" cy="'+y+'" r="'+[7,12,9,15,9,12,6,9,12,6,8,6,7,5][i]+'" fill="url(#g'+id+')"/>').join('')+'</svg>';
 }
 function intro(panel){
   const drug=n=>`<div class="drug ${n.toLowerCase()}">${molecule(n)}<strong>Drug ${n}</strong></div>`;
@@ -143,7 +138,7 @@ function training(panel){
     panel.dataset.scope=i;
     const v=[.788,.823,.871][i];
     setMeter('scopeScore',v,pct(v));
-    $('#scopeDetail').textContent=['The penalty also constrains how the explanation is worded.','The penalty applies to both structured labels. The wording can vary.','Only direction is constrained. Agreement rose from 78.8% to 87.1% compared with the whole explanation.'][i];
+    $('#scopeDetail').textContent=['The penalty also constrains how the explanation is worded.','The penalty covers family and direction. The wording can vary.','Only direction is constrained. Agreement rose from 78.8% to 87.1% compared with the whole explanation.'][i];
     reveal($('#scopeDetail'));
   },2);
 }
@@ -207,7 +202,7 @@ function checks(panel){
 function results(panel){
   const labels=Object.keys(scores);
   panel.innerHTML=`<small>Single-pass results · 5,000 pairs per split</small>
-    ${group('metric',['Exact accuracy','Direction agreement'])}
+    ${group('metric',['Exact joint accuracy','Direction agreement'])}
     <div class="legend"><span class="a">● MADE</span> <span class="b">◆ Multi-head MLP</span></div>
     <svg viewBox="0 0 454 212" class="chart" aria-hidden="true"></svg>
     ${group('split',labels,2)}
@@ -257,11 +252,19 @@ function copying(panel){
     }
   });
 }
-function links(panel){
-  panel.innerHTML=project();
-  panel.querySelectorAll('a').forEach((el,i)=>reveal(el,140*i));
+function takeaway(panel){
+  function order(reverse){
+    const drug = name => '<span class="endDrug '+name.toLowerCase()+'">'+molecule(name,name+(reverse?2:1))+'<b>Drug '+name+'</b></span>';
+    const label=reverse?'Second → first':'First → second';
+    const sentence=reverse?'Drug B breaks down more slowly because of Drug A.':'Drug A slows the breakdown of Drug B.';
+    return '<div class="endOrder"><div class="endPair">'+drug(reverse?'B':'A')+
+      '<div><small>'+label+'</small><svg aria-hidden="true" viewBox="0 0 130 18" class="'+(reverse?'reverse':'')+'"><path d="M1 9H127M119 1L127 9L119 17" stroke="currentColor" fill="none" stroke-width="1.5"/></svg></div>'+
+      drug(reverse?'A':'B')+'</div><p>'+sentence+'</p></div>';
+  }
+  panel.innerHTML='<small>One interaction · two orders</small>'+order(false)+order(true);
+  panel.querySelectorAll('.endOrder').forEach((el,i)=>reveal(el,180*i));
 }
-const stages=[intro,evidence,training,preference,checks,results,copying,links];
+const stages=[intro,evidence,training,preference,checks,results,copying,takeaway];
 const stage=$('#stage');
 function show(){
   clearTimeout(pending);cancelAnimationFrame(frame);
@@ -271,6 +274,12 @@ function show(){
   stage.innerHTML=`<article><div class="eyebrow">0${current+1} &nbsp;/&nbsp; ${name}</div><h1 tabindex="-1">${title}</h1><p class="lead">${lead}</p><p class="note">${note}</p>
     <div class="take"><strong>${call[0]}</strong> ${call[1]} ${call[2]?`<a href="#${call[2]}">Explore the experiment →</a>`:''}</div></article>
     <section aria-label="${name} example" id="panel" class="box ${current?'pad':''}"></section>`;
+  const final=chapters[current][0]==='project';
+  stage.classList.toggle('closing', final);
+  if(final){
+    $('#panel').setAttribute('aria-label','Same interaction in two input orders');
+    $('.take').insertAdjacentHTML('beforebegin','<p class="paperTitle">MADE: Single-Token Consistency Training for Evidence-Grounded Drug–Drug Interaction Prediction</p>');
+  }
   stages[current]($('#panel'));
   $('.back').disabled=!current;
   $('#location').textContent=(current+1)+' / '+chapters.length;
