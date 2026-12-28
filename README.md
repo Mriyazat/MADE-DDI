@@ -42,9 +42,3 @@ From the repository root, with Python 3.11 or later, run these examples without 
 python3 -m src.checks
 python3 -m http.server 8000 --bind 127.0.0.1 --directory docs
 ```
-
-## Release scope
-
-This repository contains the research code and interactive website. The website illustrates the paper’s findings. Training traces, datasets, split manifests, retrieval indexes, model weights and experiment outputs are not distributed here.
-
-The MIT license applies to the code. Obtain data and models under their respective terms. This project is for research use.
