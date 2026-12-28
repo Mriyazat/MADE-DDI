@@ -31,11 +31,7 @@ const chapters = [
   ['copying','Retrieval','Could a vote <em>explain it?</em>',
    'Removing retrieved examples dropped family macro-F1 from 0.533 to 0.178 on Both-Seen. Can the model simply copy the retrieved labels?',
    'Both orders retrieve identical labels. A fixed vote over those labels must repeat its answer, but the correct one-way direction must reverse.',
-   ['What this rules out','Copying alone cannot explain all predictions. These tests cannot tell us how often MADE copies an available label.']],
-  ['project','Takeaway','The label flips. <em class="b">Drug&nbsp;B stays affected.</em>',
-   'Both explanations say that Drug A slows the breakdown of Drug B. Only the wording and record order change.',
-   'Direction agreement was highest when we constrained direction alone. A consistent answer can still be wrong.',
-   ['Research use','The examples are illustrative. No model runs in your browser. Two clinical experts checked 200 reference labels. Generated explanations still need independent assessment.']]
+   ['What this rules out','Copying alone cannot explain all predictions. These tests cannot tell us how often MADE copies an available label.']]
 ];
 const pct = n => (100*n).toFixed(1)+'%';
 const count = n => n.toLocaleString('en-US');
@@ -252,19 +248,7 @@ function copying(panel){
     }
   });
 }
-function takeaway(panel){
-  function order(reverse){
-    const drug = name => '<span class="endDrug '+name.toLowerCase()+'">'+molecule(name,name+(reverse?2:1))+'<b>Drug '+name+'</b></span>';
-    const label=reverse?'Second → first':'First → second';
-    const sentence=reverse?'Drug B breaks down more slowly because of Drug A.':'Drug A slows the breakdown of Drug B.';
-    return '<div class="endOrder"><div class="endPair">'+drug(reverse?'B':'A')+
-      '<div><small>'+label+'</small><svg aria-hidden="true" viewBox="0 0 130 18" class="'+(reverse?'reverse':'')+'"><path d="M1 9H127M119 1L127 9L119 17" stroke="currentColor" fill="none" stroke-width="1.5"/></svg></div>'+
-      drug(reverse?'A':'B')+'</div><p>'+sentence+'</p></div>';
-  }
-  panel.innerHTML='<small>One interaction · two orders</small>'+order(false)+order(true);
-  panel.querySelectorAll('.endOrder').forEach((el,i)=>reveal(el,180*i));
-}
-const stages=[intro,evidence,training,preference,checks,results,copying,takeaway];
+const stages=[intro,evidence,training,preference,checks,results,copying];
 const stage=$('#stage');
 function show(){
   clearTimeout(pending);cancelAnimationFrame(frame);
@@ -274,12 +258,6 @@ function show(){
   stage.innerHTML=`<article><div class="eyebrow">0${current+1} &nbsp;/&nbsp; ${name}</div><h1 tabindex="-1">${title}</h1><p class="lead">${lead}</p><p class="note">${note}</p>
     <div class="take"><strong>${call[0]}</strong> ${call[1]} ${call[2]?`<a href="#${call[2]}">Explore the experiment →</a>`:''}</div></article>
     <section aria-label="${name} example" id="panel" class="box ${current?'pad':''}"></section>`;
-  const final=chapters[current][0]==='project';
-  stage.classList.toggle('closing', final);
-  if(final){
-    $('#panel').setAttribute('aria-label','Same interaction in two input orders');
-    $('.take').insertAdjacentHTML('beforebegin','<p class="paperTitle">MADE: Single-Token Consistency Training for Evidence-Grounded Drug–Drug Interaction Prediction</p>');
-  }
   stages[current]($('#panel'));
   $('.back').disabled=!current;
   $('#location').textContent=(current+1)+' / '+chapters.length;

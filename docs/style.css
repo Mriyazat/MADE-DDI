@@ -198,32 +198,6 @@ canvas{width:100%;display:block;margin:15px 0 14px}
  footer{position:sticky;bottom:0;z-index:2;background:var(--bg);padding:12px 0}
  main{padding-bottom:0}#location{font-size:10px}.pagination{margin:0;gap:6px}
 }
-@media(max-width:410px){nav a[href="#project"]{display:none}.readout{display:flex}.readout div:last-child{margin:0;text-align:right}.readout p{font-size:13px}}
+@media(max-width:410px){.readout{display:flex}.readout div:last-child{margin:0;text-align:right}.readout p{font-size:13px}}
 @media(max-width:350px){.pagination{display:none}.brand{font-size:17px}nav{gap:6px}.readout{padding:10px;gap:6px}}
 .quiet *, .quiet *::before{animation:none!important;transition:none!important}
-
-.closing .box{background:radial-gradient(ellipse at 50% 48%,#22353b77,transparent 75%),var(--panel);text-align:center}
-.endOrder{padding:24px 0}
-.endOrder+.endOrder{border-top:1px solid #405058;padding-bottom:0}
-.endPair{display:grid;grid-template-columns:1fr 1.15fr 1fr;align-items:center;gap:3%}
-.endPair small{letter-spacing:.04em;font-size:clamp(9px,1vw,12px)}
-.endPair svg{display:block;width:100%;margin:6px auto 0}
-.endPair .reverse{transform:rotate(180deg)}
-.endDrug b{font:normal 19px var(--serif)}
-.endDrug svg{max-width:110px}
-.endOrder p{margin-top:14px;font:italic clamp(17px,1.5vw,21px)/1.4 var(--serif);text-wrap:balance}
-.paperTitle{font:normal 18px/1.4 var(--serif);border-top:1px solid var(--line);margin-top:22px;padding-top:16px;text-wrap:pretty}
-.closing .take{background:none;border:none;padding:0;margin-top:12px;font-size:13px}
-@media(max-width:740px){
- .paperTitle{order:6;margin-top:0}
- .closing .take{order:7;margin:0}
- .endOrder{padding:14px 0}
- .endDrug svg{max-width:78px}
- .endDrug b{font-size:16px}
- .endOrder p{margin-top:8px}
- .endPair small{letter-spacing:0;font-size:9px}
-}
-.closing h1 em{display:block}
-@media(min-width:741px){
- .closing h1{font-size:clamp(40px,4.4vw,65px)}
-}
