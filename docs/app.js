@@ -285,4 +285,4 @@ $('#motion').onclick=()=>{quiet=!quiet;motion()};
 reduced.onchange=e=>{quiet=e.matches;motion()};motion();
 fetch('results.json').then(r=>r.json()).then(data=>{
   scores=data;show();window.addEventListener('hashchange',show);
-}).catch(()=>{stage.textContent='Could not load the results. Please reload the site or open the GitHub repository.'});
+}).catch(()=>{stage.textContent='Could not load the results. Please reload the site or open the anonymous project repository.'});
