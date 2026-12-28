@@ -1,8 +1,11 @@
 """Check aggregate arithmetic without any restricted records or dependencies."""
+import argparse
 import json
 from pathlib import Path
 
-data = json.loads((Path(__file__).resolve().parents[1] / "docs/results.json").read_text())
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("file", type=Path, help="Local JSON file with per-split MADE and MLP measurements")
+data = json.loads(parser.parse_args().file.read_text())
 for name, row in data.items():
     n = row["pairs"]
     assert n == 5000

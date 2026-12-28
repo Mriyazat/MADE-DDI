@@ -2,7 +2,7 @@
 
 **Single-Token Consistency Training for Evidence-Grounded Drug–Drug Interaction Prediction**
 
-[**Explore the interactive walkthrough →**](https://www.made-ddi.com/) · [How it works](#how-it-works) · [Try it locally](#try-it-locally) · [Reproduction guide](REPRODUCE.md)
+[**Explore the interactive walkthrough →**](https://www.made-ddi.com/) · [How it works](#how-it-works) · [Try it locally](#try-it-locally)
 
 *Drug A slows the breakdown of Drug B.* Swap the records and the label changes from **first → second** to **second → first**. Drug B is still affected. The explanation can use different words.
 
@@ -61,6 +61,6 @@ Open [localhost:8000](http://127.0.0.1:8000/). The first command demonstrates ho
 
 ## Release scope
 
-This is a research code release. The [reproduction guide](REPRODUCE.md) distinguishes paper equations, experimental runners and checks requiring local model outputs. The repository includes aggregate measurements, synthetic examples and scripts to [build the taxonomy](src/data/build_taxonomy.py) and [construct splits](src/data/build_splits.py). The benchmark covers 1,453,987 DrugBank pairs across seven families and 147 subtypes. Licensed records, generated training traces, full split manifests, the retrieval index and trained weights are outside this repository. The MIT license applies to the code. Obtain data and models under their respective terms.
+This repository contains the research code and interactive website. The website illustrates the paper’s findings. Training traces, datasets, split manifests, retrieval indexes, model weights and experiment outputs are not distributed here.
 
-The benchmark measures agreement with DrugBank-derived references. Clinical experts checked sampled reference labels for fidelity to their descriptions. Generated explanations require independent clinical assessment. This project is for research use.
+The MIT license applies to the code. Obtain data and models under their respective terms. This project is for research use.

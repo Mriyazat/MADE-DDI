@@ -2,7 +2,7 @@
 const $ = selector => document.querySelector(selector);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 let quiet = reduced.matches;
-let scores, current, frame, pending;
+let current, frame, pending;
 const chapters = [
   ['order','Drug order','One token. <em>Same effect.</em>',
    'In a one-way drug interaction, swapping the records flips the direction label. The same drug stays affected.',
@@ -191,14 +191,18 @@ function checks(panel){
   $('#compare').onclick=()=>{exposed=!exposed;paint()};
 }
 function results(panel){
+  const scores={
+    'Both-Seen': {MADE: {exact: 0.412, agreement: 0.916, eligible: 2376}, MLP: {exact: 0.673, agreement: 0.747, eligible: 3799}},
+    'Any-New': {MADE: {exact: 0.408, agreement: 0.917, eligible: 2321}, MLP: {exact: 0.379, agreement: 0.697, eligible: 2475}},
+    'Both-New': {MADE: {exact: 0.389, agreement: 0.924, eligible: 2303}, MLP: {exact: 0.217, agreement: 0.687, eligible: 1677}}
+  };
   const labels=Object.keys(scores);
   panel.innerHTML=`<small>Single-pass results · 5,000 pairs per split</small>
     ${group('metric',['Exact joint accuracy','Direction agreement'])}
     <div class="legend"><span class="a">● MADE</span> <span class="b">◆ Multi-head MLP</span></div>
     <svg viewBox="0 0 454 212" class="chart" aria-hidden="true"></svg>
     ${group('split',labels,2)}
-    <div aria-live="polite"><div id="exact" class="row"></div><p id="definition" class="detail"></p></div>
-    <a class="a" href="results.json">Aggregate data ↗</a>`;
+    <div aria-live="polite"><div id="exact" class="row"></div><p id="definition" class="detail"></p></div>`;
   let metric='exact',split=2;
   function report(){
     const s=scores[labels[split]];
@@ -266,7 +270,7 @@ function go(step){location.hash=chapters[(current+step+chapters.length)%chapters
 $('.back').onclick=()=>go(-1);
 $('.next').onclick=()=>go(1);
 document.addEventListener('keydown',e=>{
-  if(e.metaKey||e.altKey||e.ctrlKey||!scores)return;
+  if(e.metaKey||e.altKey||e.ctrlKey)return;
   if(e.key==='ArrowRight')go(1);
   if(e.key==='ArrowLeft'&&current)go(-1);
 });
@@ -283,6 +287,5 @@ function motion(){
 }
 $('#motion').onclick=()=>{quiet=!quiet;motion()};
 reduced.onchange=e=>{quiet=e.matches;motion()};motion();
-fetch('results.json').then(r=>r.json()).then(data=>{
-  scores=data;show();window.addEventListener('hashchange',show);
-}).catch(()=>{stage.textContent='Could not load the results. Please reload the site or open the anonymous project repository.'});
+show();
+window.addEventListener('hashchange',show);
