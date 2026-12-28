@@ -2,7 +2,7 @@
 
 **Single-Token Consistency Training for Evidence-Grounded Drug–Drug Interaction Prediction**
 
-[**Explore the interactive walkthrough →**](https://www.made-ddi.com/) · [How it works](#how-it-works) · [Try it locally](#try-it-locally)
+[**Website**](https://www.made-ddi.com/)
 
 *Drug A slows the breakdown of Drug B.* Swap the records and the label changes from **first → second** to **second → first**. Drug B is still affected. The explanation can use different words.
 
