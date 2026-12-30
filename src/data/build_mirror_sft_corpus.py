@@ -12,13 +12,6 @@ Both records share:
   - mirror_pair_id = pair_id (tells the SFT trainer these are a mirror set)
   - family, subtype, polarity, tier, sample_weight   (identity-preserving)
 
-Why
----
-`src/training/sft_train.py`'s symmetry-KL term fires ONLY when a batch
-contains both AB and BA records of the same canonical pair. The original
-teacher_clean train JSONL has one record per pair_id, so lambda_sym was
-silently a no-op. This script fixes that at the data layer.
-
 Invariants
 ----------
 1. Mirror is involutive: mirror(mirror(x)) == x on the user prompt.
@@ -34,7 +27,7 @@ Invariants
 5. Abstention records: user is still mirrored (so the student sees the
    same ambiguous prompt in both orderings), assistant is unchanged
    (an abstain stays an abstain). This directly teaches AB/BA abstain
-   consistency (we observed 22% disagreement on the SFT-only baseline).
+   consistency.
 
 Usage
 -----
@@ -44,8 +37,7 @@ Usage
         --scope all                 # all | committed_only
 
 Output JSONL one record per line. Each record has all the fields of
-the input PLUS `input_order`, `mirror_pair_id`. Downstream code in
-`src.training.sft_train.SftJsonlDataset` already expects those fields.
+the input PLUS `input_order`, `mirror_pair_id`.
 """
 from __future__ import annotations
 

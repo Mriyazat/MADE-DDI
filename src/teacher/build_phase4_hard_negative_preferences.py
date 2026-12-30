@@ -1,18 +1,4 @@
-"""Build Phase 4 hard-negative preferences from the targeted repair corpus.
-
-Chosen examples are high-quality teacher repair traces. Rejected examples are
-synthetic but schema-valid perturbations that mimic the observed student
-failure modes:
-
-  - family_swap_to_adverse: rare PK/PD/Efficacy family collapsed to AdverseRisk
-  - family_axis_swap: PK_* family confused with another PK axis
-  - subtype_swap: correct family, wrong in-family subtype
-  - direction_flip: correct family/subtype, wrong direction tag
-
-This is intentionally narrower than the older build_preference_pairs.py:
-all rejected subtype values come from the actual prompt whitelist, and no
-near_miss/abstention examples are included by default.
-"""
+"""Create targeted comparisons by editing one field of the final answer."""
 from __future__ import annotations
 
 import argparse
@@ -43,15 +29,6 @@ FAMILY_AXIS_CONFUSIONS = {
     "PD_Activity": ["AdverseRisk", "Efficacy"],
     "Efficacy": ["AdverseRisk", "PD_Activity"],
     "AdverseRisk": ["PD_Activity", "Efficacy"],
-}
-
-ADVERSE_SUBTYPE_FOR_SOURCE = {
-    "PK_Metabolism": "adverse_effects",
-    "PK_Excretion": "adverse_effects",
-    "PK_Distribution": "adverse_effects",
-    "PK_Absorption": "adverse_effects",
-    "PD_Activity": "adverse_effects",
-    "Efficacy": "adverse_effects",
 }
 
 DIR_FLIP = {"a_to_b": "b_to_a", "b_to_a": "a_to_b"}
@@ -95,18 +72,9 @@ def _parse_trace(rec: dict[str, Any]) -> dict[str, Any] | None:
     return obj
 
 
-def _set_family(trace: dict[str, Any], family: str, subtype: str) -> dict[str, Any]:
+def _set_family(trace: dict[str, Any], family: str) -> dict[str, Any]:
     out = copy.deepcopy(trace)
     out["final_answer"]["family"] = family
-    out["final_answer"]["subtype"] = subtype
-    for step in out.get("steps") or []:
-        if step.get("role") == "conclusion":
-            step["claim"] = (
-                f"The pair's interaction is best characterized as "
-                f"{family}/{subtype}."
-            )
-        if step.get("family_hint") in TARGET_FAMILIES | {"AdverseRisk"}:
-            step["family_hint"] = family
     return out
 
 
@@ -119,11 +87,6 @@ def _swap_subtype(trace: dict[str, Any], rng: random.Random) -> dict[str, Any] |
     subtype = rng.choice(choices)
     out = copy.deepcopy(trace)
     out["final_answer"]["subtype"] = subtype
-    for step in out.get("steps") or []:
-        if step.get("role") == "conclusion":
-            step["claim"] = (
-                f"The pair's interaction has subtype {subtype}."
-            )
     return out
 
 
@@ -134,26 +97,17 @@ def _flip_direction(trace: dict[str, Any]) -> dict[str, Any] | None:
         return None
     out = copy.deepcopy(trace)
     out["final_answer"]["direction_tag"] = flipped
-    for step in out.get("steps") or []:
-        st = step.get("direction_tag")
-        if st in DIR_FLIP:
-            step["direction_tag"] = DIR_FLIP[st]
     return out
 
 
 def _mk_pref(rec: dict[str, Any], trace: dict[str, Any],
              rejected: dict[str, Any], kind: str) -> dict[str, Any]:
-    prm = rec.get("critic_score")
-    if prm is None:
-        prm = (rec.get("critic_score_breakdown") or {}).get("final_plus")
     return {
         "pair_id": rec.get("pair_id") or "",
         "mirror_type": kind,
         "prompt": _prompt_messages(rec),
         "chosen": _render(trace),
         "rejected": _render(rejected),
-        "prm_chosen": float(prm) if prm is not None else None,
-        "prm_rejected": None,
         "source_family": rec.get("family"),
         "source_tier": rec.get("tier"),
         "source_quality": rec.get("quality_score"),
@@ -207,18 +161,16 @@ def build(input_path: Path, output_path: Path, report_path: Path,
 
         candidates: list[tuple[str, dict[str, Any] | None]] = []
         if fam != "AdverseRisk":
-            adv_sub = ADVERSE_SUBTYPE_FOR_SOURCE.get(fam, "adverse_effects")
             candidates.append((
                 "family_swap_to_adverse",
-                _set_family(trace, "AdverseRisk", adv_sub),
+                _set_family(trace, "AdverseRisk"),
             ))
         for wrong_fam in FAMILY_AXIS_CONFUSIONS.get(fam, []):
             if wrong_fam == "AdverseRisk":
                 continue
-            subtype = SUBTYPE_VOCAB.get(wrong_fam, ["adverse_effects"])[0]
             candidates.append((
                 "family_axis_swap",
-                _set_family(trace, wrong_fam, subtype),
+                _set_family(trace, wrong_fam),
             ))
         candidates.append(("subtype_swap", _swap_subtype(trace, rng)))
         candidates.append(("direction_flip", _flip_direction(trace)))

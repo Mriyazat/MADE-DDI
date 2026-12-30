@@ -4,18 +4,8 @@ Takes the merged teacher corpus (`teacher_clean.jsonl`, one record per
 winner trace) and scores each trace through DDI-PRM, emitting per-step
 and trace-level `+` probabilities.
 
-Why this script?
-----------------
-Several downstream consumers need step-level PRM scores:
-
-  - **SLFS metric** (`src/metrics/slfs.py`): aggregates step PRM
-    scores into a trace-level faithfulness number.  Needs every
-    published trace to have `steps[i].prm_score`.
-  - **Mirror-DPO preference builder**
-    (`src/teacher/build_preference_pairs.py`): takes `prm_chosen`
-    from here to weight preference pairs.
-  - **Ablation: "-- PRM weighting" row**: we need the PRM corpus to
-    exist before the SFT/DPO ablations can be run.
+For DPO comparisons use src.teacher.score_preferences to score both
+responses with the same verifier and validate every step.
 
 Output format (`prm_scores.jsonl`)
 ----------------------------------

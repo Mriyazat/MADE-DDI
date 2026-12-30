@@ -1,19 +1,4 @@
-"""Build direction-only AB/BA preference pairs from a mirror SFT corpus.
-
-This is deliberately narrower than `build_preference_pairs.py`.
-
-The failed mirror-SFT experiment showed that mixing mirror augmentation into
-normal SFT can damage free-running JSON/classification. The specific remaining
-failure in the good v1 student is directional mirror behavior, so this builder
-creates only the preference signal needed for that:
-
-    prompt   = AB or BA prompt from the mirror corpus
-    chosen   = teacher assistant JSON with the correct direction_tag
-    rejected = same assistant JSON with a_to_b <-> b_to_a flipped
-
-Bidirectional and abstention records are skipped. The result is suitable for a
-small IPO/DPO stage starting from the known-good SFT adapter.
-"""
+"""Reverse only the final one-way direction while preserving the explanation."""
 from __future__ import annotations
 
 import argparse
@@ -38,12 +23,6 @@ def _prompt_messages(rec: dict) -> list[dict]:
 
 
 def _flip_trace_direction(trace: dict) -> dict | None:
-    """Return a rejected trace with directional tags flipped.
-
-    We only build pairs for final_answer.direction_tag in {a_to_b, b_to_a}.
-    Step-level matching directional tags are flipped too. Other fields are
-    intentionally unchanged so the preference is about direction only.
-    """
     fa = trace.get("final_answer")
     if not isinstance(fa, dict):
         return None
@@ -54,12 +33,6 @@ def _flip_trace_direction(trace: dict) -> dict | None:
 
     rejected = copy.deepcopy(trace)
     rejected["final_answer"]["direction_tag"] = flipped
-    for step in rejected.get("steps") or []:
-        if not isinstance(step, dict):
-            continue
-        st = step.get("direction_tag")
-        if st in _DIR_FLIP:
-            step["direction_tag"] = _DIR_FLIP[st]
     return rejected
 
 
@@ -107,8 +80,6 @@ def build(input_path: Path, output_path: Path,
                 "prompt": _prompt_messages(rec),
                 "chosen": json.dumps(trace, ensure_ascii=False, separators=(",", ":")),
                 "rejected": json.dumps(rejected, ensure_ascii=False, separators=(",", ":")),
-                "prm_chosen": None,
-                "prm_rejected": None,
                 "source_tier": tier,
             }
             fout.write(json.dumps(pref, ensure_ascii=False) + "\n")

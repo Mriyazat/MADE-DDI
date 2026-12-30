@@ -88,6 +88,8 @@ def test_preference_builder():
             "--teacher_clean", str(teacher),
             "--output",        str(out),
             "--report",        str(report),
+            "--strategies", "direction_flip,evidence_drop,family_swap,abstain_unsafe",
+            "--include_tiers", "full_correct,family_correct,near_miss",
             "--max_per_pair",  "4",  # allow all strategies to trigger
             "--seed",          "0",
         ]
@@ -146,3 +148,17 @@ def test_preference_builder():
 
 if __name__ == "__main__":
     test_preference_builder()
+
+
+def test_default_comparisons(tmp_path):
+    from src.training.dpo_mirror import validate_edit
+    teacher = _mk_teacher_record("P", "Efficacy", "therapeutic_efficacy", "a_to_b", "full_correct")
+    source, dest = tmp_path/"source", tmp_path/"pairs"
+    source.write_text(json.dumps(teacher))
+    subprocess.run([sys.executable, "-m", "src.teacher.build_preference_pairs",
+                    "--teacher_clean", str(source), "--output", str(dest)], cwd=ROOT, check=True)
+    comparisons = list(map(json.loads, dest.read_text().splitlines()))
+    assert {c["mirror_type"] for c in comparisons} == {
+        "subtype_swap", "direction_flip", "family_swap", "family_swap_to_adverse"}
+    for comparison in comparisons:
+        validate_edit(comparison)

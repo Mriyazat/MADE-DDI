@@ -17,16 +17,16 @@ def mirror_kl(ab, ba):
     return (p.exp() * (p - q)).sum(-1)
 
 
-def supervised_loss(nll_ab, nll_ba, ab, ba, audit, family_size, strength=0.1):
+def supervised_loss(nll_ab, nll_ba, ab, ba, audit, family_size, strength=0.1, extra_kl=0.):
     """Apply the pair weight to the full loss, then average over pairs."""
     if (family_size <= 0).any():
         raise ValueError("Family counts must be positive")
-    loss = nll_ab + nll_ba + strength * mirror_kl(ab, ba)
+    loss = nll_ab + nll_ba + strength * (mirror_kl(ab, ba) + extra_kl)
     return (audit * loss / family_size.sqrt()).mean()
 
 
 def reward(steps):
-    """One unpadded sequence of acceptance probabilities per row, final step last."""
+    """One sequence (optional left padding with ones) of acceptance probabilities per row, final step last."""
     return steps.amin(-1) + 0.05 * steps[..., -1]
 
 

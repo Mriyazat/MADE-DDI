@@ -1,83 +1,7 @@
-"""B6 -- Build mirror preference pairs for Phase C3 (Mirror-DPO/IPO).
+"""Construct one-field comparisons for step scoring and preference training.
 
-Input
------
-    outputs/teacher/teacher_clean.jsonl       # winners only, tier-annotated
-    outputs/teacher/prm_scores.jsonl          # optional; per-step PRM scores
-
-Output
-------
-    outputs/preferences/mirror_pairs.jsonl    # one preference pair per record
-    outputs/audit/b6_preference_report.md     # histogram of pair types
-
-Preference-pair format (consumed by `src/training/dpo_mirror.py`):
-
-    {
-      "pair_id":      str,
-      "mirror_type":  "direction_flip" | "evidence_drop" | "family_swap"
-                      | "abstain_unsafe",
-      "prompt":       [ chat messages up through final user turn ],
-      "chosen":       "<teacher assistant reply as string>",
-      "rejected":     "<counterfactually perturbed assistant reply>",
-      "prm_chosen":   float | null,
-      "prm_rejected": float | null,    # always null for synthetic rejected
-    }
-
-Preference-construction strategies
-----------------------------------
-1.  **direction_flip** (primary)
-    Source: full_correct / family_correct traces whose gold direction
-    is directional (a_to_b or b_to_a).
-    Rejected variant: take the chosen trace JSON, flip direction_tag in
-    final_answer AND in any step whose role is "direction" or
-    "conclusion".  Subject/object mentions in prose are left intact
-    (this is a surface-level direction-tag hack -- we're teaching the
-    model that THE TAG matters).
-    Target: ~40 % of pairs.  Directly addresses V3's 51 % mirror-error.
-
-2.  **evidence_drop** (grounding)
-    Source: full_correct traces with >=2 evidence_ids across steps.
-    Rejected variant: clear all evidence_ids (replace with []) but
-    keep rationale prose.  Teaches the student to prefer grounded
-    reasoning.  This is a mild preference -- rationale prose without
-    evidence_ids is WRONG under V4's schema, but fluent, so DPO alone
-    won't nuke it.  Target: ~20 %.
-
-3.  **family_swap** (classifier-level)
-    Source: full_correct traces.
-    Rejected: replace family with a plausible wrong family from a
-    hand-built confusion set (e.g. PK_Metabolism <-> PD_Receptor) and
-    replace subtype with an in-family subtype.  Teaches family
-    discrimination beyond SFT token likelihood.  Target: ~20 %.
-
-4.  **abstain_unsafe** (calibration)
-    Source: near_miss traces (tier==near_miss).
-    Rejected: original near_miss (wrong direction/polarity).
-    Chosen: a synthesized abstention trace that pivots to
-    role="evidence_gap" + explicit abstention and avoids the
-    near_miss's structural error.  Teaches the student that honest
-    abstention beats confidently-wrong.  Target: ~20 %.
-
-Dedup & quality guards
-----------------------
-- Skip records where the final assistant message isn't valid JSON
-  (schema drift shouldn't leak into preferences).
-- Skip direction_flip where the gold is "bidirectional" (flipping is
-  a no-op and would produce identical chosen/rejected).
-- Skip evidence_drop where there are no evidence IDs to drop.
-- Cap at `--max_per_pair` preferences per canonical pair_id so mirror
-  augmentation doesn't over-index on a handful of examples.
-
-Usage
------
-    python -m src.teacher.build_preference_pairs \
-        --teacher_clean outputs/teacher/teacher_clean.jsonl \
-        --prm_scores    outputs/teacher/prm_scores.jsonl \
-        --output        outputs/preferences/mirror_pairs.jsonl \
-        --report        outputs/audit/b6_preference_report.md \
-        --strategies direction_flip,evidence_drop,family_swap,abstain_unsafe \
-        --max_per_pair 2 \
-        --seed 42
+The default strategies hold all reasoning steps fixed. Evidence and abstention
+perturbations are separate diagnostics, excluded from preference training.
 """
 from __future__ import annotations
 
@@ -85,16 +9,11 @@ import argparse
 import copy
 import json
 import random
-from collections import Counter, defaultdict
+from collections import Counter
 from pathlib import Path
 
-from src.teacher.schema import (
-    extract_json_block,
-    VALID_DIRECTION_TAGS,
-)
+from src.teacher.schema import extract_json_block
 
-
-ROOT = Path(__file__).resolve().parents[2]
 
 _FAMILY_CONFUSION: dict[str, list[str]] = {
     # Hand-built family-confusion map matching the actual V4 family
@@ -110,22 +29,6 @@ _FAMILY_CONFUSION: dict[str, list[str]] = {
     "Efficacy":        ["PD_Activity",     "AdverseRisk"],
     "AdverseRisk":     ["PD_Activity",     "Efficacy"],
 }
-
-_IN_FAMILY_SUBTYPES: dict[str, list[str]] = {
-    # Actual subtype vocabulary from V4 taxonomy (see
-    # configs/ddi_taxonomy.yaml / data_processed/taxonomy_schema.json).
-    "PK_Metabolism":   ["metabolism", "serum_concentration",
-                        "active_metabolite_serum_conc"],
-    "PK_Excretion":    ["excretion_rate", "serum_concentration"],
-    "PK_Absorption":   ["absorption_change", "bioavailability"],
-    "PK_Distribution": ["protein_binding", "serum_concentration"],
-    "PD_Activity":     ["activity_change",  "synergistic_effect",
-                        "antagonistic_effect"],
-    "Efficacy":        ["therapeutic_efficacy", "treatment_effectiveness"],
-    "AdverseRisk":     ["adverse_effect_risk", "toxicity_risk",
-                        "qt_prolongation_risk"],
-}
-
 
 def _parse_trace(record: dict) -> dict | None:
     """Extract and JSON-parse the teacher's assistant message."""
@@ -170,21 +73,7 @@ def _mk_direction_flip(rec: dict, trace: dict) -> dict | None:
     if flipped is None:
         return None
 
-    rejected_trace = copy.deepcopy(trace)
-    rejected_trace["final_answer"]["direction_tag"] = flipped
-
-    # Flip the tag in any per-step direction_tag field that points to the same.
-    for step in rejected_trace.get("steps", []) or []:
-        st_tag = step.get("direction_tag")
-        if st_tag == tag:
-            step["direction_tag"] = flipped
-
-    return {
-        "mirror_type": "direction_flip",
-        "chosen":      _render_trace(trace),
-        "rejected":    _render_trace(rejected_trace),
-    }
-
+    return _single_edit(trace, "direction_tag", flipped, "direction_flip")
 
 def _mk_evidence_drop(rec: dict, trace: dict) -> dict | None:
     steps = trace.get("steps") or []
@@ -208,28 +97,8 @@ def _mk_family_swap(rec: dict, trace: dict, rng: random.Random) -> dict | None:
     fam = fa.get("family")
     if fam not in _FAMILY_CONFUSION:
         return None
-    candidates = _FAMILY_CONFUSION[fam]
-    wrong_fam = rng.choice(candidates)
-    sub_candidates = _IN_FAMILY_SUBTYPES.get(wrong_fam, ["unknown_subtype"])
-    wrong_sub = rng.choice(sub_candidates)
-
-    rejected_trace = copy.deepcopy(trace)
-    rejected_trace["final_answer"]["family"]  = wrong_fam
-    rejected_trace["final_answer"]["subtype"] = wrong_sub
-    # Also perturb the conclusion step's claim text surface
-    for step in rejected_trace.get("steps", []) or []:
-        if step.get("role") == "conclusion":
-            # Simple, deterministic text substitution
-            old_claim = step.get("claim") or ""
-            new_claim = old_claim.replace(fam, wrong_fam)
-            step["claim"] = new_claim if new_claim != old_claim else (
-                f"The pair's interaction is best characterized as {wrong_fam}/{wrong_sub}."
-            )
-    return {
-        "mirror_type": "family_swap",
-        "chosen":      _render_trace(trace),
-        "rejected":    _render_trace(rejected_trace),
-    }
+    candidates = [f for f in _FAMILY_CONFUSION[fam] if f != "AdverseRisk"]
+    return _single_edit(trace, "family", rng.choice(candidates), "family_swap")
 
 
 def _mk_abstain_unsafe(rec: dict, trace: dict) -> dict | None:
@@ -285,7 +154,26 @@ def _mk_abstain_unsafe(rec: dict, trace: dict) -> dict | None:
     }
 
 
+def _single_edit(trace, field, value, kind):
+    answer = trace["final_answer"]
+    if not value or answer.get(field) == value:
+        return None
+    edited = dict(trace, final_answer={**answer, field: value})
+    return dict(mirror_type=kind, chosen=_render_trace(trace), rejected=_render_trace(edited))
+
+
+def _subtype_edit(rec, trace, rng):
+    from src.teacher.prompt import SUBTYPE_VOCAB
+    answer = trace["final_answer"]
+    choices = [s for s in SUBTYPE_VOCAB.get(answer["family"], []) if s != answer["subtype"]]
+    if choices:
+        return _single_edit(trace, "subtype", rng.choice(choices), "subtype_swap")
+
+
 _STRATEGY_IMPL = {
+    "subtype_swap": _subtype_edit,
+    "family_swap_to_adverse": lambda rec, tr, rng: _single_edit(
+        tr, "family", "AdverseRisk", "family_swap_to_adverse"),
     "direction_flip": lambda rec, tr, rng: _mk_direction_flip(rec, tr),
     "evidence_drop":  lambda rec, tr, rng: _mk_evidence_drop(rec, tr),
     "family_swap":    lambda rec, tr, rng: _mk_family_swap(rec, tr, rng),
@@ -294,47 +182,17 @@ _STRATEGY_IMPL = {
 
 
 # ======================================================================
-# PRM score join
-# ======================================================================
-def _load_prm_scores(path: Path | None) -> dict[str, float]:
-    """Load trace-level PRM mean scores keyed by pair_id."""
-    if path is None or not path.exists():
-        return {}
-    out: dict[str, float] = {}
-    with open(path) as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            r = json.loads(line)
-            pid = r.get("pair_id")
-            if pid is None:
-                continue
-            # Accept several shapes:  {"prm_mean": 0.8} OR {"steps": [...]}
-            if "prm_mean" in r:
-                out[pid] = float(r["prm_mean"])
-            elif "steps" in r and isinstance(r["steps"], list):
-                scores = [float(s.get("prm_score", 0.0)) for s in r["steps"]
-                          if isinstance(s.get("prm_score", None), (int, float))]
-                if scores:
-                    out[pid] = sum(scores) / len(scores)
-    return out
-
-
-# ======================================================================
 # Main
 # ======================================================================
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--teacher_clean", required=True)
-    ap.add_argument("--prm_scores",   default=None,
-                    help="Optional PRM score JSONL; used for prm_chosen.")
     ap.add_argument("--output",       required=True)
     ap.add_argument("--report",       default=None)
-    ap.add_argument("--strategies",   default="direction_flip,evidence_drop,family_swap,abstain_unsafe")
-    ap.add_argument("--max_per_pair", type=int, default=2)
+    ap.add_argument("--strategies",   default="direction_flip,subtype_swap,family_swap,family_swap_to_adverse")
+    ap.add_argument("--max_per_pair", type=int, default=4)
     ap.add_argument("--seed",         type=int, default=42)
-    ap.add_argument("--include_tiers", default="full_correct,family_correct,near_miss",
+    ap.add_argument("--include_tiers", default="full_correct",
                     help="Comma-separated tiers to draw chosen traces from.")
     args = ap.parse_args()
 
@@ -342,7 +200,6 @@ def main():
     strategies = [s.strip() for s in args.strategies.split(",") if s.strip()]
     include_tiers = {t.strip() for t in args.include_tiers.split(",") if t.strip()}
 
-    prm = _load_prm_scores(Path(args.prm_scores)) if args.prm_scores else {}
 
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -373,7 +230,6 @@ def main():
             prompt_msgs = [m for m in rec.get("messages", [])
                            if m.get("role") != "assistant"]
             pair_id = rec.get("pair_id") or rec.get("pair_key") or ""
-            prm_chosen = prm.get(pair_id)
 
             per_pair_emitted = 0
             # Randomize strategy order so --max_per_pair picks a diverse set
@@ -396,8 +252,6 @@ def main():
                     "prompt":       prompt_msgs,
                     "chosen":       out["chosen"],
                     "rejected":     out["rejected"],
-                    "prm_chosen":   prm_chosen,
-                    "prm_rejected": None,
                     "source_tier":  tier,
                 }
                 fout.write(json.dumps(pref, ensure_ascii=False) + "\n")
